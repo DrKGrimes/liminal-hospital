@@ -68,6 +68,25 @@
     opacity:1; transition:opacity 2.5s ease; }
   #fader.clear { opacity:0; }
 
+  #film { color:#5a686c; font-size:12px; letter-spacing:0.18em; padding-bottom:2px; text-transform:uppercase; }
+
+  /* the dark when you are caught */
+  #blackout { position:fixed; inset:0; z-index:13; background:#050607; pointer-events:none; opacity:0;
+    transition:opacity 2.6s ease; }
+  #blackout.on { opacity:1; transition:opacity .06s linear; }
+
+  /* the last photograph, developing in your hand */
+  #print { position:fixed; right:26px; bottom:44px; z-index:12; width:min(40vw, 460px); pointer-events:none;
+    transform:translateY(130%) rotate(2deg); box-shadow:0 8px 28px rgba(20,26,28,0.45); visibility:hidden; }
+  #print.show { animation: printshow 9s ease forwards; }
+  @keyframes printshow {
+    0%   { visibility:visible; transform:translateY(130%) rotate(5deg); filter:brightness(1.7) contrast(0.15); }
+    8%   { transform:translateY(0) rotate(2deg); filter:brightness(1.7) contrast(0.15); }
+    40%  { filter:none; }
+    92%  { visibility:visible; transform:translateY(0) rotate(2deg); filter:none; }
+    100% { visibility:hidden; transform:translateY(130%) rotate(0deg); }
+  }
+
   #photoflash { position:fixed; inset:0; z-index:14; background:#fff; pointer-events:none; opacity:0; }
   #photoflash.snap { animation: snapflash 0.45s ease-out; }
   @keyframes snapflash { 0% { opacity:0.85; } 100% { opacity:0; } }
@@ -79,9 +98,11 @@
 <div id="crosshair"></div>
 <div id="prompt"></div>
 <div id="caption"></div>
-<div id="inv"><span id="relics"></span></div>
+<div id="inv"><span id="relics"></span><span id="film"></span></div>
 <div id="zone"></div>
 <div id="fader"></div>
+<img id="print" alt="">
+<div id="blackout"></div>
 <div id="photoflash"></div>
 <div id="overlay">
   <h1>Liminal Hospital</h1>

@@ -128,7 +128,7 @@ function stretchBlockedAt(axis, line, s) {
 
 // ---------------------------------------------------------------- room doors
 // Each room picks 1-2 door cells on sides that face a corridor.
-function roomDoorEdges(info) {
+export function roomDoorEdges(info) {
   const cands = [];
   if (cm(info.rx0) === 1) for (let z = info.rz0; z <= info.rz1; z++) cands.push([info.rx0, z, info.rx0 - 1, z]);
   if (cm(info.rx1) === P - 1) for (let z = info.rz0; z <= info.rz1; z++) cands.push([info.rx1, z, info.rx1 + 1, z]);
@@ -233,6 +233,7 @@ export function spawnAt(x, z, info) {
   if (r < 0.06 + 0.018 + info.zone * 0.006) {
     return { type: 'relic', relic: hash('relic', x, z) % 5 };
   }
+  if (r > 0.92) return { type: 'film' };
   return null;
 }
 
@@ -247,7 +248,7 @@ function anchorCell(inf) {
 // Can someone holding cards up to `maxTier` walk into this room? Any junction
 // in zones 0..maxTier leads back to reception, so it is enough to get from one
 // of the room's doors to such a junction.
-function roomReachable(inf, maxTier) {
+export function roomReachable(inf, maxTier) {
   const passes = e => e.type === 'open' || e.type === 'door' || (e.type === 'security' && e.tier <= maxTier);
   for (const [x, z, ox, oz] of roomDoorEdges(inf)) {
     if (!passes(edge(x, z, ox, oz))) continue;

@@ -255,6 +255,9 @@ class Chunk {
     this.colliders = [];   // {x0,z0,x1,z1} world metres
     this.doors = [];       // DoorEntity
     this.pickups = [];     // {id,type,tier,relic,mesh,x,z,baseY}
+    this.mannequins = [];  // {group,x,z,collider,chunk}
+    this.beds = [];        // {x,z,ry}
+    this.live = true;
     this.panels = [];      // {x,z} world metres, index into instanced mesh
     this.panelMesh = null;
     this.build();
@@ -273,6 +276,8 @@ class Chunk {
       const c = { x0: mx - hx, z0: mz - hz, x1: mx + hx, z1: mz + hz };
       if (blocksDoorway(c.x0, c.z0, c.x1, c.z1)) return p.group;   // leave it out
       this.colliders.push(c);
+      if (p.kind === 'mannequin') this.mannequins.push({ group: p.group, x: mx, z: mz, collider: c, chunk: this });
+      if (p.kind === 'bed') this.beds.push({ x: mx, z: mz, ry });
     }
     this.group.add(p.group);
     return p.group;
@@ -286,6 +291,8 @@ class Chunk {
     let p, baseY = 1.06;
     if (type === 'card') {
       p = PR.keycard(zoneColor(data.tier));
+    } else if (type === 'film') {
+      p = PR.film();
     } else {
       p = PR.relic(data.relic);
       baseY = 1.18;
@@ -398,6 +405,7 @@ class Chunk {
           const iz = mz + dz * (CELL / 2 - WALL_T / 2 - 0.02);
           if (r < 0.045) {
             const s = PR.sign(signText(x, z, info.zone), 1.5, { bg: '#46555c', size: 44 });
+            s.userData.way = true;
             s.position.set(ix, 1.95, iz); s.rotation.y = fy; this.group.add(s);
           } else if (r < 0.06) {
             const c = PR.clock(); c.group.position.set(ix, 2.2, iz); c.group.rotation.y = fy; this.group.add(c.group);
@@ -834,6 +842,7 @@ export class World {
     for (const [k, ch] of this.chunks) {
       if (Math.abs(ch.ccx - ccx) > R + 1 || Math.abs(ch.ccz - ccz) > R + 1) {
         this.scene.remove(ch.group);
+        ch.live = false;
         ch.dispose();
         for (const d of ch.doors) {
           for (const [dk, dv] of this.doorMap) if (dv === d) this.doorMap.delete(dk);
@@ -855,6 +864,8 @@ export class World {
     }
   }
 
+  setPanelLight(v) { initShared(); panelMat.color.setScalar(v); }
+
   buildAllPending() { this.processQueue(1e9); }
 
   // is the boundary between two adjacent cells solid for the player?
@@ -869,6 +880,90 @@ export class World {
       }
       default: return true;
     }
+  }
+
+  // what stands between two points? Glass can be seen through but not walked
+  // through; a room door is a 1.1 m gap in a wall.
+  _trace(x0, z0, x1, z1, walking) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.2));
+    let cx = Math.floor(x0 / CELL), cz = Math.floor(z0 / CELL);
+    const passes = (ax, az, bx, bz, lateral) => {
+      const t = edge(ax, az, bx, bz).type;
+      if (t === 'open') return true;
+      if (t === 'door') return Math.abs(lateral) < DOOR_W / 2;
+      if (walking) return !this.edgeSolid(ax, az, bx, bz);
+      return t === 'security' || t === 'slide' || t === 'glass';
+    };
+    for (let i = 1; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n;
+      const nx = Math.floor(x / CELL), nz = Math.floor(z / CELL);
+      if (nx !== cx) { if (!passes(cx, cz, nx, cz, z - wx(cz))) return false; cx = nx; }
+      if (nz !== cz) { if (!passes(cx, cz, cx, nz, x - wx(cx))) return false; cz = nz; }
+    }
+    return true;
+  }
+  sightClear(x0, z0, x1, z1) { return this._trace(x0, z0, x1, z1, false); }
+  walkClear(x0, z0, x1, z1, r, ignore) {
+    if (!this._trace(x0, z0, x1, z1, true)) return false;
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.2));
+    for (let i = 1; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n;
+      if (this.collidersNear(x, z, r).some(c => c !== ignore)) return false;
+    }
+    return true;
+  }
+  // room for something of radius r to stand, clear of walls, props and doorways
+  spotFree(x, z, r, ignore) {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    if (!walkable(cellInfo(cx, cz))) return false;
+    const m = r + WALL_T / 2;
+    if (x - m < cx * CELL && this.edgeSolid(cx, cz, cx - 1, cz)) return false;
+    if (x + m > (cx + 1) * CELL && this.edgeSolid(cx, cz, cx + 1, cz)) return false;
+    if (z - m < cz * CELL && this.edgeSolid(cx, cz, cx, cz - 1)) return false;
+    if (z + m > (cz + 1) * CELL && this.edgeSolid(cx, cz, cx, cz + 1)) return false;
+    if (this.collidersNear(x, z, r).some(c => c !== ignore)) return false;
+    return !blocksDoorway(x - r, z - r, x + r, z + r);
+  }
+
+  chunkAt(x, z) {
+    return this.chunks.get(this.key(Math.floor(x / CELL / CHUNK), Math.floor(z / CELL / CHUNK)));
+  }
+  mannequinsNear(px, pz, r) {
+    const out = [];
+    for (const ch of this.chunks.values()) for (const m of ch.mannequins) {
+      if ((m.x - px) ** 2 + (m.z - pz) ** 2 < r * r) out.push(m);
+    }
+    return out;
+  }
+  addMannequin(x, z) {
+    const ch = this.chunkAt(x, z);
+    if (!ch) return null;
+    const before = ch.mannequins.length;
+    ch.addProp(PR.mannequin(0, Math.random() - 0.5), x, z);
+    return ch.mannequins.length > before ? ch.mannequins[before] : null;
+  }
+  moveMannequin(m, x, z) {
+    const dx = x - m.x, dz = z - m.z, c = m.collider;
+    m.x = x; m.z = z; m.group.position.x = x; m.group.position.z = z;
+    c.x0 += dx; c.x1 += dx; c.z0 += dz; c.z1 += dz;
+  }
+  removeMannequin(m) {
+    const ch = m.chunk;
+    ch.group.remove(m.group);
+    if (ch.mannequins.includes(m)) ch.mannequins.splice(ch.mannequins.indexOf(m), 1);
+    if (ch.colliders.includes(m.collider)) ch.colliders.splice(ch.colliders.indexOf(m.collider), 1);
+  }
+  // put a collected object back where it was found
+  restore(id) {
+    this.collected.delete(id);
+    const m = /^p(-?\d+)_(-?\d+)$/.exec(id);
+    const ch = m && this.chunkAt(+m[1], +m[2]);
+    if (!ch) return;                       // it will be there when the chunk loads
+    this.scene.remove(ch.group); ch.live = false; ch.dispose();
+    for (const [dk, dv] of this.doorMap) if (ch.doors.includes(dv)) this.doorMap.delete(dk);
+    const fresh = new Chunk(this, ch.ccx, ch.ccz);
+    this.chunks.set(this.key(ch.ccx, ch.ccz), fresh);
+    this.scene.add(fresh.group);
   }
 
   collidersNear(px, pz, r) {
@@ -905,7 +1000,7 @@ export class World {
     for (const ch of this.chunks.values()) {
       for (const p of ch.panels) {
         const d2 = (p.x - px) ** 2 + (p.z - pz) ** 2;
-        if (d2 < r * r) out.push({ ...p, d2 });
+        if (d2 < r * r) { p.d2 = d2; out.push(p); }
       }
     }
     out.sort((a, b) => a.d2 - b.d2);

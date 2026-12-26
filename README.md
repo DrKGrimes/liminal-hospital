@@ -12,11 +12,14 @@ Reception is unstaffed. The corridors go on.
 Serve the folder over HTTP and open it in a browser:
 
 ```sh
-python3 -m http.server 8741
-# then visit http://localhost:8741/
+python3 serve.py
+# then visit http://localhost:8742/
 ```
 
 (Modules won't load from `file://` — it needs a local server.)
+
+`serve.py` is Python's own web server with caching turned off. With a plain
+`python3 -m http.server`, hard-refresh after changing any code.
 
 | Control | Action |
 |---|---|
@@ -25,7 +28,7 @@ python3 -m http.server 8741
 | Mouse (or arrow keys) | look |
 | Shift | hurry |
 | E | take an item |
-| P | take a photograph (saves a captioned sepia print) |
+| P | take a photograph (uses film; saves a captioned sepia print) |
 | Esc | pause |
 
 Progress is saved in your browser every few seconds, so refreshing or closing
@@ -35,7 +38,8 @@ screen forgets that hospital and starts a new one.
 ### URL options
 - `?seed=12345` — play a specific world (the seed is shown on the title screen)
 - `?test` — auto-start without pointer lock (used for automated play-testing);
-  progress isn't saved unless you add `&save`
+  progress isn't saved unless you add `&save`, and nothing stalks you unless
+  you add `&dread`
 
 ## What's in there
 
@@ -52,8 +56,13 @@ screen forgets that hospital and starts a new one.
 - **Anomalies** — rooms that are wrong in quiet ways: chair circles, walls of
   clocks all stopped at 3:33, audiences of chairs facing a single bed, rooms
   of identical plants, rooms containing only one shoe.
-- **Atmosphere** — flickering fluorescents, a dark figure that occasionally
-  crosses a distant junction, signage that becomes less trustworthy with
+- **The camera** — film is limited, and more can be found. Prints don't always
+  match what you saw: look closely at signs, clocks and corridors.
+- **The figure** — at first it only crosses a distant junction. Go deeper, stay
+  longer or carry more, and it takes an interest. Being caught isn't the end,
+  but it costs you.
+- **Mannequins** — perfectly still, whenever you are looking.
+- **Atmosphere** — flickering fluorescents, signage that becomes less trustworthy with
   depth, and fully synthesized audio: mains hum, PA chimes, distant door
   slams, gurney rattles, and tannoy announcements that say nothing parseable.
 
@@ -67,7 +76,9 @@ screen forgets that hospital and starts a new one.
 | `src/player.js` | First-person controller and grid collision |
 | `src/audio.js` | All-synthesized Web Audio engine |
 | `src/ui.js` | DOM HUD: captions, prompts, inventory chips |
-| `src/main.js` | Renderer, light pool, flicker, the figure, game loop |
+| `src/dread.js` | Pacing, the figure, moving mannequins, blackouts, being caught |
+| `src/photo.js` | Film, what the camera sees, the sepia print |
+| `src/main.js` | Renderer, light pool, flicker, waking up, saving, game loop |
 
 A debug API is exposed as `window.__game` (`state()`, `teleport(x,z)`,
-`look(yaw,pitch)`, `press(code)`), which is how the game was play-tested.
+`look(yaw,pitch)`, `press(code)`, `dread.force('hunt')`), which is how the game was play-tested.

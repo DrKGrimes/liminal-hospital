@@ -21,6 +21,9 @@ export class Player {
     this.onStep = null;
     this.speedWalk = 3.1;
     this.speedRun = 5.0;
+    this.frozen = false;       // asleep, or caught
+    this.moved = 0;            // actual speed, m/s
+    this.lying = 0; this.lieFor = 1;
 
     window.addEventListener('keydown', e => { this.keys[e.code] = true; });
     window.addEventListener('keyup', e => { this.keys[e.code] = false; });
@@ -33,6 +36,9 @@ export class Player {
   }
 
   setFacing(yaw) { this.yaw = yaw; this.pitch = 0; }
+
+  // wake lying down, looking at the ceiling, and sit up over `sec` seconds
+  lie(sec) { this.lying = this.lieFor = sec; this.pitch = 1.2; }
 
   forwardDir() {
     return new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -47,7 +53,7 @@ export class Player {
     if (this.keys['ArrowDown']) this.pitch = Math.max(-1.45, this.pitch - look);
 
     let fx = 0, fz = 0;
-    if (this.enabled) {
+    if (this.enabled && !this.frozen) {
       if (this.keys['KeyW']) fz += 1;
       if (this.keys['KeyS']) fz -= 1;
       if (this.keys['KeyA']) fx -= 1;
@@ -73,13 +79,23 @@ export class Player {
     this.bobPhase += rate * dt;
     const bob = moving ? Math.sin(this.bobPhase) * 0.035 : 0;
     // ground actually covered, so leaning on a wall makes no footsteps
-    this.strideAcc += Math.min(Math.hypot(dx, dz), Math.hypot(this.pos.x - px, this.pos.z - pz));
+    const went = Math.min(Math.hypot(dx, dz), Math.hypot(this.pos.x - px, this.pos.z - pz));
+    this.moved = dt > 0 ? went / dt : 0;
+    this.strideAcc += went;
     if (this.strideAcc > (running ? 2.3 : 1.85)) {
       this.strideAcc = 0;
       this.onStep && this.onStep(running);
     }
 
-    this.camera.position.set(this.pos.x, EYE + bob, this.pos.z);
+    let drop = 0;
+    if (this.lying > 0) {
+      const before = this.lying / this.lieFor;
+      this.lying = Math.max(0, this.lying - dt);
+      const k = this.lying / this.lieFor, up = k * k * (3 - 2 * k);
+      drop = up * 0.85;
+      this.pitch -= 1.2 * (before - k);
+    }
+    this.camera.position.set(this.pos.x, EYE + bob - drop, this.pos.z);
     this.camera.rotation.set(0, 0, 0);
     this.camera.rotateY(this.yaw);
     this.camera.rotateX(this.pitch);

@@ -57,5 +57,21 @@ export class UI {
     this.relicsEl.textContent = relicCount > 0 ? `· ${relicCount} object${relicCount > 1 ? 's' : ''}` : '';
   }
 
+  setFilm(n) { document.getElementById('film').textContent = `film ${n}`; }
+  black(on) { document.getElementById('blackout').classList.toggle('on', on); }
+  flash() {
+    const fl = document.getElementById('photoflash');
+    fl.classList.remove('snap'); void fl.offsetWidth; fl.classList.add('snap');
+  }
+  // the print, held up while it develops
+  showPrint(cv) {
+    const img = document.getElementById('print');
+    const small = document.createElement('canvas'), k = Math.min(1, 900 / cv.width);
+    small.width = Math.round(cv.width * k); small.height = Math.round(cv.height * k);
+    small.getContext('2d').drawImage(cv, 0, 0, small.width, small.height);
+    img.src = small.toDataURL('image/jpeg', 0.85);
+    img.classList.remove('show'); void img.offsetWidth; img.classList.add('show');
+  }
+
   setZone(label) { this.zoneEl.textContent = label; }
 }

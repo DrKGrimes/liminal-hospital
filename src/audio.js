@@ -72,9 +72,76 @@ export class AudioEngine {
     this.humGain.gain.linearRampToValueAtTime(1.0, c.currentTime + 4);
   }
 
-  setHumThickness(v) { // grows with relics carried
+  setHumThickness(v) { this.humThick = 1 + v * 0.5; this._applyHum(1); } // grows with relics carried
+  setHumLevel(v, tc) { this.humLevel = v; this._applyHum(tc); }          // the director's hand on it
+  _applyHum(tc) {
+    if (!this.ctx || !this.humGain) return;
+    const g = this.humGain.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime((this.humThick ?? 1) * (this.humLevel ?? 1), t, tc);
+  }
+
+  // ------------------------------------------------------------- dread
+  // steps that are not yours, from where they are
+  stepBehind(pan, dist) {
     if (!this.ctx) return;
-    this.humGain && this.humGain.gain.setTargetAtTime(1 + v * 0.5, this.ctx.currentTime, 1);
+    const c = this.ctx, t = c.currentTime;
+    const p = c.createStereoPanner(); p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+    const near = Math.max(0.15, 1 - dist / 20);
+    const v = c.createGain(); v.gain.value = 0.32 * near;
+    v.connect(p); p.connect(this.space);
+    const n = this._noise();
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320 + near * 420;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    n.connect(lp); lp.connect(g); g.connect(v);
+    n.start(t); n.stop(t + 0.16);
+    const o = c.createOscillator(); o.frequency.value = 52;
+    const og = c.createGain();
+    og.gain.setValueAtTime(0.3, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(og); og.connect(v); o.start(t); o.stop(t + 0.14);
+  }
+  // a breaker, somewhere in the wall
+  clunk(on) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(on ? 120 : 90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+    const g = c.createGain();
+    g.gain.setValueAtTime(on ? 0.12 : 0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g); g.connect(this.space); o.start(t); o.stop(t + 0.22);
+  }
+  caught() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const n = this._noise();
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(60, t + 1.6);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+    n.connect(lp); lp.connect(g); g.connect(this.master); n.start(t); n.stop(t + 1.9);
+    const o = c.createOscillator(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(24, t + 1.4);
+    const og = c.createGain(); og.gain.setValueAtTime(0.35, t); og.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+    o.connect(og); og.connect(this.master); o.start(t); o.stop(t + 1.7);
+  }
+  // a bedside monitor, fading as you come round
+  monitor() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    for (let i = 0; i < 5; i++) {
+      const o = c.createOscillator(); o.frequency.value = 988;
+      const g = c.createGain(), t0 = t + i * 0.95, v = 0.045 * (1 - i / 5.5);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.01);
+      g.gain.setValueAtTime(v, t0 + 0.09); g.gain.linearRampToValueAtTime(0, t0 + 0.12);
+      o.connect(g); g.connect(this.space); o.start(t0); o.stop(t0 + 0.14);
+    }
+  }
+  dryClick() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, n = this._noise();
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+    const g = c.createGain(); g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
+    n.connect(hp); hp.connect(g); g.connect(this.master); n.start(t); n.stop(t + 0.04);
   }
 
   flickerBuzz() {
@@ -176,9 +243,10 @@ export class AudioEngine {
     o.start(t); o.stop(t + dur + 0.1);
   }
 
-  doorSlam() {
+  doorSlam(loud = 1) {
+    if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime;
-    const out = this._panned(0.16);
+    const out = this._panned(0.16 * loud);
     const n = this._noise();
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
     const g = c.createGain();

@@ -83,7 +83,7 @@ export function bed(rumpled = false) {
   cyl(g, MAT.darkSteel(), 0.05, 0.45, 0.42, 0.22, -0.95);
   cyl(g, MAT.darkSteel(), 0.05, 0.45, -0.42, 0.22, 0.95);
   cyl(g, MAT.darkSteel(), 0.05, 0.45, 0.42, 0.22, 0.95);
-  return { group: g, collider: { hx: 0.55, hz: 1.15 } };
+  return { group: g, collider: { hx: 0.55, hz: 1.15 }, kind: 'bed' };
 }
 
 export function gurney() {
@@ -168,16 +168,24 @@ export function clock(h = 3, m = 33) {
   g.add(face);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.015, 6, 24), MAT.darkSteel());
   g.add(rim);
-  const hand = (turn, w, len, z) => {   // turn: fraction of a full circle, clockwise from 12
-    const a = turn * Math.PI * 2, mid = len / 2 - 0.015;
+  const hand = (w, len, z) => {
     const mesh = new THREE.Mesh(_box, MAT.black());
-    mesh.scale.set(w, len, 0.01);
-    mesh.position.set(Math.sin(a) * mid, Math.cos(a) * mid, z);
-    mesh.rotation.z = -a;
-    g.add(mesh);
+    mesh.scale.set(w, len, 0.01); mesh.position.z = z;
+    g.add(mesh); return mesh;
   };
-  hand((h % 12 + m / 60) / 12, 0.02, 0.11, 0.012);
-  hand(m / 60, 0.015, 0.18, 0.013);
+  // turn: fraction of a full circle, clockwise from 12
+  const turnTo = (mesh, turn, len) => {
+    const a = turn * Math.PI * 2, mid = len / 2 - 0.015;
+    mesh.position.x = Math.sin(a) * mid; mesh.position.y = Math.cos(a) * mid;
+    mesh.rotation.z = -a;
+  };
+  const hour = hand(0.02, 0.11, 0.012), min = hand(0.015, 0.18, 0.013);
+  // the camera uses this: on film the clocks are right
+  g.userData.setTime = (hh, mm) => {
+    turnTo(hour, (hh % 12 + mm / 60) / 12, 0.11);
+    turnTo(min, mm / 60, 0.18);
+  };
+  g.userData.setTime(h, m);
   return { group: g, collider: null };
 }
 
@@ -254,6 +262,14 @@ export function keycard(color) {
   return { group: g, collider: null, card: c };
 }
 
+export function film() {
+  const g = new THREE.Group();
+  const can = cyl(g, lam(0x2c3134), 0.055, 0.13, 0, 0, 0); can.rotation.z = 0.25;
+  const band = cyl(g, lam(0xc9a24a), 0.057, 0.05, 0, 0, 0); band.rotation.z = 0.25;
+  const cap = cyl(g, MAT.steel(), 0.03, 0.17, 0, 0, 0); cap.rotation.z = 0.25;
+  return { group: g, collider: null };
+}
+
 export function pedestal() {
   const g = new THREE.Group();
   box(g, MAT.cream(), 0.5, 0.9, 0.5, 0, 0.45, 0);
@@ -291,7 +307,7 @@ export function mannequin(headTurn = 0, tilt = 0) {
   const seam = box(g, lam(0xc7c2b6), 0.16, 0.012, 0.012, 0, 1.65, 0.095);
   seam.visible = Math.abs(headTurn) > 0.01;
   if (tilt) { g.rotation.z = tilt * 0.06; g.rotation.x = tilt * 0.04; }
-  return { group: g, collider: { hx: 0.24, hz: 0.24 } };
+  return { group: g, collider: { hx: 0.24, hz: 0.24 }, kind: 'mannequin' };
 }
 
 // ---------------------------------------------------------------- the figure

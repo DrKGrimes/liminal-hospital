@@ -1,10 +1,12 @@
 // main.js — Liminal Hospital
 import * as THREE from 'three';
-import { setSeed, getSeed, CELL, cellInfo, zoneOfDist, rand } from './gen.js';
+import { setSeed, getSeed, CELL, P, cellInfo, zoneOfDist, roomReachable, roomStyle } from './gen.js';
 import { World, zoneColor, zoneName } from './world.js';
 import { Player } from './player.js';
 import { AudioEngine } from './audio.js';
 import { UI } from './ui.js';
+import { Dread } from './dread.js';
+import { Camera35, FILM_START, FILM_ROLL } from './photo.js';
 import * as PR from './props.js';
 
 const params = new URLSearchParams(location.search);
@@ -52,7 +54,8 @@ addEventListener('resize', () => {
 });
 
 // base light — sterile, even
-scene.add(new THREE.AmbientLight(0xf2f4f2, 0.42));
+const ambient = new THREE.AmbientLight(0xf2f4f2, 0.42);
+scene.add(ambient);
 const hemi = new THREE.HemisphereLight(0xf4f6f2, 0x8e9696, 0.55);
 scene.add(hemi);
 
@@ -76,17 +79,38 @@ for (let i = 0; i < LIGHTS; i++) {
   pool.push({ light: l, panel: null });
 }
 
+const dread = new Dread({
+  scene, camera, player, world, audio, ui,
+  status: () => ({ zone: currentZone, relics: relicsCarried }),
+  wake,
+});
+if (TEST) dread.auto = params.has('dread');      // play-tests trigger things by hand
+const photo = new Camera35({
+  renderer, scene, camera, player, world, audio, ui, dread,
+  nextTier: () => { let t = 1; while (cards.has(t)) t++; return t; },
+});
+
 // ---------------------------------------------------------------- inventory
 const cards = new Set();
+const relics = [];            // {type, id}, in the order they were taken
 let relicsCarried = 0;
+let fogDarken = 0;
 world.hasCard = tier => cards.has(tier);
 
 function refreshInv() {
   ui.setInventory([...cards].sort((a, b) => a - b), relicsCarried, zoneColor);
   audio.setRelicsCarried(relicsCarried);
   document.getElementById('vignette').style.opacity = String(Math.min(1, 0.85 + relicsCarried * 0.05));
-  const fogDarken = Math.min(0.12, relicsCarried * 0.015);
-  scene.fog.color.copy(FOG_COLOR).multiplyScalar(1 - fogDarken);
+  fogDarken = Math.min(0.12, relicsCarried * 0.015);
+  ui.setFilm(photo.film);
+}
+
+// one dial for every light in the building
+function applyLight(v) {
+  ambient.intensity = 0.42 * v;
+  hemi.intensity = 0.55 * v;
+  world.setPanelLight(v);
+  scene.fog.color.copy(FOG_COLOR).multiplyScalar((1 - fogDarken) * (0.03 + 0.97 * v));
   scene.background.copy(scene.fog.color);
 }
 
@@ -122,7 +146,7 @@ function updateFlicker(dt, t) {
       flicker.state = flicker.state === 1 ? 0.12 + Math.random() * 0.2 : 1;
       setPanel(flicker.panel, flicker.state);
     }
-  } else if (t > flicker.next) {
+  } else if (t > flicker.next && !dread.quiet) {   // steady light is part of the quiet
     const near = world.panelsNear(player.pos.x, player.pos.z, 17);
     if (near.length) {
       flicker.panel = near[Math.floor(Math.random() * Math.min(near.length, 8))];
@@ -148,7 +172,7 @@ function updateLightPool() {
       slot.panel = p;
       slot.light.position.set(p.x, 2.85, p.z);
       const isFlick = flicker.panel && flicker.panel.mesh === p.mesh && flicker.panel.i === p.i;
-      slot.light.intensity = 9 * (isFlick ? flicker.state : 1);
+      slot.light.intensity = 9 * dread.light * (isFlick ? flicker.state : 1);
       slot.light.visible = true;
     } else {
       slot.light.visible = false;
@@ -157,44 +181,54 @@ function updateLightPool() {
   }
 }
 
-// ---------------------------------------------------------------- the figure
-const figureMesh = PR.figure();
-figureMesh.visible = false;
-scene.add(figureMesh);
-const fig = { active: false, t: 0, dur: 1.3, from: null, to: null, next: 25 + Math.random() * 30 };
-function updateFigure(dt, t) {
-  if (fig.active) {
-    fig.t += dt / fig.dur;
-    if (fig.t >= 1) { fig.active = false; figureMesh.visible = false; }
-    else {
-      figureMesh.position.lerpVectors(fig.from, fig.to, fig.t);
-    }
-    return;
-  }
-  if (t < fig.next) return;
-  fig.next = t + 30 + Math.random() * 60;
-  // scan ahead for a corridor junction to cross
-  const dir = player.forwardDir();
-  for (let d = 14; d <= 30; d += 2) {
-    const px = player.pos.x + dir.x * d, pz = player.pos.z + dir.z * d;
-    const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL);
-    const info = cellInfo(cx, cz);
-    if (info.kind === 'corridor' && info.onX && info.onZ) {
-      const mx = cx * CELL + CELL / 2, mz = cz * CELL + CELL / 2;
-      // cross perpendicular to the player's view
-      const perp = Math.abs(dir.x) > Math.abs(dir.z)
-        ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
-      fig.from = new THREE.Vector3(mx - perp.x * CELL * 0.8, 0, mz - perp.z * CELL * 0.8);
-      fig.to = new THREE.Vector3(mx + perp.x * CELL * 0.8, 0, mz + perp.z * CELL * 0.8);
-      if (Math.random() < 0.5) { const tmp = fig.from; fig.from = fig.to; fig.to = tmp; }
-      fig.active = true; fig.t = 0;
-      figureMesh.visible = true;
-      figureMesh.position.copy(fig.from);
-      figureMesh.lookAt(fig.to.x, 0, fig.to.z);
-      audio.figurePass();
-      break;
+// ---------------------------------------------------------------- caught
+// You come round in somebody's bed, in the same ward, one object lighter. The
+// object goes back to where you found it.
+function wake() {
+  const zone = Math.max(0, currentZone), here = player.pos;
+  const bx0 = Math.floor(here.x / CELL / P), bz0 = Math.floor(here.z / CELL / P);
+  const rooms = new Map();
+  for (let bx = bx0 - 6; bx <= bx0 + 6; bx++) for (let bz = bz0 - 6; bz <= bz0 + 6; bz++) {
+    for (const ox of [1, 5]) for (const oz of [1, 5]) {
+      const c = cellInfo(bx * P + ox, bz * P + oz);
+      if (c.kind !== 'room' || c.zone !== zone || rooms.has(c.key)) continue;
+      const cx = (c.rx0 + c.rx1 + 1) / 2 * CELL, cz = (c.rz0 + c.rz1 + 1) / 2 * CELL;
+      const d = Math.hypot(cx - here.x, cz - here.z);
+      if (d < 26 || d > 130 || !['vacated', 'exam', 'ward'].includes(roomStyle(c).style)) continue;
+      if (roomReachable(c, zone)) rooms.set(c.key, { c, cx, cz, sort: Math.random() });
     }
   }
+  const from = { x: here.x, z: here.z };
+  let found = null;
+  for (const r of [...rooms.values()].sort((a, b) => a.sort - b.sort).slice(0, 8)) {
+    world.ensure(r.cx, r.cz); world.buildAllPending();
+    const inside = b => cellInfo(Math.floor(b.x / CELL), Math.floor(b.z / CELL)).key === r.c.key;
+    for (const ch of world.chunks.values()) for (const b of ch.beds) {
+      if (found || !inside(b)) continue;
+      for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1.6], [0, -1.6], [1.6, 0], [-1.6, 0]]) {
+        if (!found && world.spotFree(b.x + ox, b.z + oz, 0.4) && inside({ x: b.x + ox, z: b.z + oz })) {
+          found = { x: b.x + ox, z: b.z + oz, bed: b };
+        }
+      }
+    }
+    if (found) break;
+  }
+  if (found) {
+    player.pos.x = found.x; player.pos.z = found.z;
+    player.yaw = found.bed.ry + Math.PI;           // looking past the foot of the bed
+  } else { world.ensure(from.x, from.z); world.buildAllPending(); }
+
+  let line = 'Nothing is missing. You check twice.';
+  if (relicsCarried > 0) {
+    const lost = relics.pop();
+    relicsCarried--;
+    line = lost ? `The ${PR.RELIC_NAMES[lost.type]} is gone. You know where it went.` : 'One of your objects is gone.';
+    if (lost) world.restore(lost.id);
+  }
+  refreshInv();
+  dread.after(2.5, () => ui.say('You are in a bed. It is still warm.', 4200));
+  dread.after(5, () => ui.say(line, 4800));
+  dread.after(4.6, saveGame);
 }
 
 // ---------------------------------------------------------------- interaction
@@ -211,7 +245,8 @@ function updateInteraction() {
   }
   if (promptTarget) {
     const p = promptTarget.p;
-    const label = p.type === 'card' ? `staff card — ward ${zoneName(p.tier)}` : PR.RELIC_NAMES[p.relic];
+    const label = p.type === 'card' ? `staff card — ward ${zoneName(p.tier)}`
+      : p.type === 'film' ? 'roll of film' : PR.RELIC_NAMES[p.relic];
     ui.setPrompt(`E — take the ${label}`);
   } else ui.setPrompt('');
 
@@ -223,14 +258,18 @@ function updateInteraction() {
   audio.setRelicProximity(closeness);
 }
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyE' && promptTarget && player.enabled) {
+  if (e.code === 'KeyE' && promptTarget && player.enabled && !player.frozen) {
     const p = world.collect(promptTarget);
     audio.pickup();
     if (p.type === 'card') {
       cards.add(p.tier);
       ui.say(`STAFF CARD — WARD ${zoneName(p.tier)}. The photo shows no one.`);
+    } else if (p.type === 'film') {
+      photo.film += FILM_ROLL;
+      ui.say(`A roll of film. ${FILM_ROLL} exposures, unless someone has used it.`);
     } else {
       relicsCarried++;
+      relics.push({ type: p.relic, id: p.id });
       ui.say(RELIC_LINES[p.relic] || 'You should not have this.');
       if (relicsCarried === 3) setTimeout(() => ui.say('Three. The hum has changed key.'), 7000);
     }
@@ -283,18 +322,24 @@ if (saved) {
   for (const t of saved.cards || []) cards.add(t);
   for (const id of saved.collected || []) world.collected.add(id);
   relicsCarried = saved.relics || 0;
+  relics.push(...(saved.relicList || []));
+  photo.film = saved.film ?? FILM_START;
+  photo.signSeen = !!saved.signSeen;
+  dread.played = saved.played || 0; dread.taught = !!saved.taught;
   maxDepth = saved.maxDepth || 0;
   visitedReception = !!saved.reception; visitedCorridor = !!saved.corridor;
   depthMilestones.forEach((m, i) => { m.done = !!(saved.milestones || [])[i]; });
 }
 let forgetting = false;
 function saveGame() {
-  if (!SAVING || !started || forgetting) return;
+  if (!SAVING || !started || forgetting || player.frozen) return;
   try {
     localStorage.setItem(SAVE + seed, JSON.stringify({
       layout: LAYOUT,
       x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch,
       cards: [...cards], collected: [...world.collected], relics: relicsCarried,
+      relicList: relics, film: photo.film, signSeen: photo.signSeen,
+      played: Math.round(dread.played), taught: dread.taught,
       maxDepth, reception: visitedReception, corridor: visitedCorridor,
       milestones: depthMilestones.map(m => !!m.done),
     }));
@@ -304,74 +349,9 @@ function saveGame() {
 addEventListener('pagehide', saveGame);
 
 // ---------------------------------------------------------------- photo mode
-function ordinal(n) {
-  if (n % 100 >= 11 && n % 100 <= 13) return 'th';
-  return ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
-}
-function photoCaption() {
-  const d = new Date();
-  let h = d.getHours();
-  const ampm = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  const hh = String(h).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  return `St Curwen's   ${hh}:${mm} ${ampm}   ${days[d.getDay()]} ${d.getDate()}${ordinal(d.getDate())} ${months[d.getMonth()]}, ${d.getFullYear()}`;
-}
-function takePhoto(save = true) {
-  renderer.render(scene, camera);   // fresh frame so the buffer is readable
-  const src = renderer.domElement;
-  const w = src.width, hgt = src.height;
-  if (!w || !hgt) return null;      // window currently has no size
-  const side = Math.round(w * 0.045), top = side, bottom = Math.round(w * 0.10);
-  const cv = document.createElement('canvas');
-  cv.width = w + side * 2; cv.height = hgt + top + bottom;
-  const ctx = cv.getContext('2d');
-  // aged mount
-  ctx.fillStyle = '#ece4d0';
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  for (let i = 0; i < 160; i++) {
-    ctx.fillStyle = `rgba(150,120,80,${0.02 + (i % 5) * 0.008})`;
-    ctx.fillRect((i * 67) % cv.width, (i * 113) % cv.height, 2, 2);
-  }
-  // the photograph, sepia-leaning
-  if ('filter' in ctx) ctx.filter = 'sepia(0.38) saturate(0.88) contrast(0.96) brightness(1.02)';
-  ctx.drawImage(src, side, top, w, hgt);
-  ctx.filter = 'none';
-  // warm wash + vignette
-  ctx.fillStyle = 'rgba(185,135,65,0.09)';
-  ctx.fillRect(side, top, w, hgt);
-  const vg = ctx.createRadialGradient(side + w / 2, top + hgt / 2, Math.min(w, hgt) * 0.4, side + w / 2, top + hgt / 2, Math.max(w, hgt) * 0.72);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(60,40,20,0.28)');
-  ctx.fillStyle = vg;
-  ctx.fillRect(side, top, w, hgt);
-  // a hairline around the print
-  ctx.strokeStyle = 'rgba(110,90,60,0.45)';
-  ctx.lineWidth = Math.max(1, w / 800);
-  ctx.strokeRect(side - 0.5, top - 0.5, w + 1, hgt + 1);
-  // caption
-  ctx.fillStyle = '#5a4a36';
-  ctx.font = `italic ${Math.round(w * 0.022)}px Georgia, 'Times New Roman', serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(photoCaption(), cv.width / 2, hgt + top + bottom * 0.52);
-  if (save) {
-    cv.toBlob(b => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(b);
-      const d = new Date();
-      a.download = `st-curwens-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}.jpg`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    }, 'image/jpeg', 0.92);
-    audio.shutter();
-    const fl = document.getElementById('photoflash');
-    fl.classList.remove('snap'); void fl.offsetWidth; fl.classList.add('snap');
-  }
-  return cv;
-}
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyP' && started) takePhoto();
+  if (e.code !== 'KeyP' || e.repeat || !started || !player.enabled || player.frozen) return;
+  if (photo.shoot()) { ui.setFilm(photo.film); saveGame(); }
 });
 
 // ---------------------------------------------------------------- start flow
@@ -435,9 +415,10 @@ function frame(nowMs) {
   if (started || TEST) {
     player.update(dt);
     world.update(dt, player.pos, t);
+    if (player.enabled) dread.update(dt);
+    applyLight(dread.light);
     updateFlicker(dt, t);
     updateLightPool();
-    updateFigure(dt, t);
     updateInteraction();
     updateNarrative();
 
@@ -451,7 +432,7 @@ function frame(nowMs) {
     if (clockEl.save > 5) { clockEl.save = 0; saveGame(); }
 
     // distant sounds
-    const ev = audio.maybeDistant(dt, currentZone);
+    const ev = dread.quiet ? null : audio.maybeDistant(dt, currentZone);
     if (ev === 'announcement' && Math.random() < 0.5) {
       setTimeout(() => ui.say('The tannoy says a name. Not yours. Not quite anyone’s.', 4000), 800);
     }
@@ -461,7 +442,7 @@ function frame(nowMs) {
     if (nowSec - lastSlideTick > 0.25) audio.slideMotor(false);
 
     // sprint fov
-    const running = (player.keys['ShiftLeft'] || player.keys['ShiftRight']) &&
+    const running = !player.frozen && (player.keys['ShiftLeft'] || player.keys['ShiftRight']) &&
       (player.keys['KeyW'] || player.keys['KeyA'] || player.keys['KeyS'] || player.keys['KeyD']);
     fovTarget = running ? 78 : 72;
     camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 5);
@@ -489,6 +470,6 @@ window.__game = {
   },
   look(yaw, pitch = 0) { player.yaw = yaw; player.pitch = pitch; },
   press(code, down = true) { player.keys[code] = down; },
-  fig,
-  photo: takePhoto,
+  dread, camera35: photo,
+  photo: save => photo.take(!!save)?.canvas ?? null,
 };
