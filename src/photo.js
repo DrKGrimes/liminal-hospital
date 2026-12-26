@@ -21,7 +21,7 @@ function photoCaption(d) {
 }
 
 export class Camera35 {
-  // deps: renderer, scene, camera, player, world, audio, ui, dread, nextTier()
+  // deps: renderer, scene, camera, player, world, audio, ui, dread, album, nextTier()
   constructor(deps) {
     Object.assign(this, deps);
     this.film = FILM_START;
@@ -91,12 +91,13 @@ export class Camera35 {
     return spots[Math.floor(Math.random() * spots.length)] || null;
   }
 
-  // P: spends a frame, shows the print, saves it
+  // P: spends a frame, shows the print, puts it in the album
   shoot() {
     if (this.film <= 0) { this.audio.dryClick(); this.ui.say('The camera is empty.', 2500); return null; }
     const shot = this.take(true);
     if (!shot) return null;
     this.film--;
+    if (!this.album.prints.length) this.after(1, () => this.ui.say('O — look at your photographs.', 2400));
     if (shot.signs && !this.signSeen) {
       this.signSeen = true;
       this.after(3.5, () => this.ui.say('The sign says something else in the photograph.', 5000));
@@ -117,13 +118,8 @@ export class Camera35 {
     seen.undo();
     this.renderer.render(this.scene, this.camera);  // and put the world back before anyone looks
     if (save) {
-      cv.toBlob(b => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(b);
-        a.download = `st-curwens-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.jpg`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      }, 'image/jpeg', 0.92);
+      const name = `st-curwens-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.jpg`;
+      cv.toBlob(b => b && this.album.add(b, name, photoCaption(now).replace(/ {2,}/g, ', ')), 'image/jpeg', 0.92);
       this.audio.shutter();
       this.ui.flash();
       this.ui.showPrint(cv);

@@ -28,7 +28,8 @@ python3 serve.py
 | Mouse (or arrow keys) | look |
 | Shift | hurry |
 | E | take an item |
-| P | take a photograph (uses film; saves a captioned sepia print) |
+| P | take a photograph (uses film; the print goes in your album) |
+| O | look at your photographs, and download any you want |
 | Esc | pause |
 
 Progress is saved in your browser every few seconds, so refreshing or closing
@@ -77,6 +78,7 @@ screen forgets that hospital and starts a new one.
 | `src/audio.js` | All-synthesized Web Audio engine |
 | `src/ui.js` | DOM HUD: captions, prompts, inventory chips |
 | `src/dread.js` | Pacing, the figure, moving mannequins, blackouts, being caught |
+| `src/album.js` | The photo album: viewing, keeping and downloading prints |
 | `src/photo.js` | Film, what the camera sees, the sepia print |
 | `src/main.js` | Renderer, light pool, flicker, waking up, saving, game loop |
 

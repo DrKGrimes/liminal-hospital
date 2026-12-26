@@ -6,6 +6,7 @@ import { Player } from './player.js';
 import { AudioEngine } from './audio.js';
 import { UI } from './ui.js';
 import { Dread } from './dread.js';
+import { Album } from './album.js';
 import { Camera35, FILM_START, FILM_ROLL } from './photo.js';
 import * as PR from './props.js';
 
@@ -85,8 +86,15 @@ const dread = new Dread({
   wake,
 });
 if (TEST) dread.auto = params.has('dread');      // play-tests trigger things by hand
+const photosBtn = document.getElementById('photos');
+const album = new Album({
+  keep: SAVING,
+  onCount: n => { photosBtn.hidden = n === 0; photosBtn.textContent = `photographs (${n})`; },
+  onClose: resume => { if (resume && albumFromPlay) start(); },
+});
+let albumFromPlay = false;       // opened mid-walk, so closing it goes back to walking
 const photo = new Camera35({
-  renderer, scene, camera, player, world, audio, ui, dread,
+  renderer, scene, camera, player, world, audio, ui, dread, album,
   nextTier: () => { let t = 1; while (cards.has(t)) t++; return t; },
 });
 
@@ -353,6 +361,26 @@ window.addEventListener('keydown', e => {
   if (e.code !== 'KeyP' || e.repeat || !started || !player.enabled || player.frozen) return;
   if (photo.shoot()) { ui.setFilm(photo.film); saveGame(); }
 });
+function pause() {
+  player.enabled = false;
+  saveGame();
+  ui.showOverlay();
+  overlay.querySelector('.start').textContent = 'click to resume';
+  again.hidden = !SAVING; again.textContent = 'begin again'; delete again.dataset.sure;
+}
+window.addEventListener('keydown', e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (album.key(e)) { e.preventDefault(); return; }
+  if (e.code !== 'KeyO' || album.isOpen || player.frozen) return;
+  albumFromPlay = started && player.enabled;
+  if (albumFromPlay) { pause(); document.exitPointerLock(); }
+  album.open();
+});
+photosBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  albumFromPlay = false;
+  album.open();
+});
 
 // ---------------------------------------------------------------- start flow
 let started = false;
@@ -365,7 +393,7 @@ if (saved) {
 // leaving for good takes two clicks
 again.addEventListener('click', e => {
   e.stopPropagation();
-  if (!again.dataset.sure) { again.dataset.sure = '1'; again.textContent = 'forget everything? click again'; return; }
+  if (!again.dataset.sure) { again.dataset.sure = '1'; again.textContent = 'forget everything but the photographs? click again'; return; }
   forgetting = true;
   try { localStorage.removeItem(SAVE + seed); localStorage.removeItem(SAVE + 'last'); } catch { /* nothing saved */ }
   location.reload();
@@ -373,7 +401,7 @@ again.addEventListener('click', e => {
 function start() {
   audio.init(); audio.resume();
   audio.setRelicsCarried(relicsCarried);
-  if (!TEST) renderer.domElement.requestPointerLock();
+  if (!TEST) renderer.domElement.requestPointerLock()?.catch?.(() => {});
   ui.hideOverlay();
   player.enabled = true;
   if (!started) {
@@ -385,14 +413,10 @@ function start() {
 }
 overlay.addEventListener('click', start);
 document.addEventListener('pointerlockchange', () => {
-  if (!TEST && started && document.pointerLockElement === null) {
-    player.enabled = false;
-    saveGame();
-    ui.showOverlay();
-    overlay.querySelector('.start').textContent = 'click to resume';
-    again.hidden = !SAVING; again.textContent = 'begin again'; delete again.dataset.sure;
-  }
+  if (!TEST && started && player.enabled && document.pointerLockElement === null) pause();
 });
+// the browser can refuse to take the mouse back: wait on the pause screen
+document.addEventListener('pointerlockerror', () => { if (!TEST && started) pause(); });
 if (TEST) { setTimeout(start, 300); }
 
 // build the immediate surroundings before first frame
@@ -470,6 +494,6 @@ window.__game = {
   },
   look(yaw, pitch = 0) { player.yaw = yaw; player.pitch = pitch; },
   press(code, down = true) { player.keys[code] = down; },
-  dread, camera35: photo,
+  dread, camera35: photo, album,
   photo: save => photo.take(!!save)?.canvas ?? null,
 };
