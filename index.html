@@ -105,6 +105,8 @@
   #album .grid button:hover img { transform:translateY(-3px); }
   #album .view { flex:1; min-height:0; display:flex; flex-direction:column; align-items:center; gap:18px; padding:4px 26px 24px; }
   #album .view img { flex:1; min-height:0; max-width:100%; object-fit:contain; filter:drop-shadow(0 6px 16px rgba(20,26,28,0.35)); }
+  #album .words { margin:0; max-width:46em; max-height:30%; overflow-y:auto; text-align:center; white-space:pre-line;
+    font-size:17px; line-height:1.5; font-style:italic; }
   #album nav { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
 
   #photoflash { position:fixed; inset:0; z-index:14; background:#fff; pointer-events:none; opacity:0; }
@@ -142,6 +144,7 @@
   <div class="grid"></div>
   <div class="view" hidden>
     <img alt="">
+    <p class="words" hidden></p>
     <nav>
       <button type="button" data-act="prev">previous</button>
       <button type="button" data-act="back">all photographs</button>

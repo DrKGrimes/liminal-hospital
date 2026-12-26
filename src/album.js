@@ -8,7 +8,7 @@ export class Album {
   // keep: store prints between visits. onClose(resume): resume is true when the
   // player asked to go straight back to walking.
   constructor({ keep, onClose, onCount }) {
-    this.prints = [];            // {id, name, caption, blob}, oldest first
+    this.prints = [];            // {id, name, caption, blob, writing?, strange?}, oldest first
     this.onClose = onClose; this.onCount = onCount;
     this.index = -1;             // which print is enlarged, -1 for the grid
     this.urls = new Map();
@@ -16,6 +16,7 @@ export class Album {
     this.grid = this.root.querySelector('.grid');
     this.view = this.root.querySelector('.view');
     this.big = this.view.querySelector('img');
+    this.words = this.view.querySelector('.words');
     this.root.addEventListener('click', e => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'close') this.close(true);
@@ -43,8 +44,9 @@ export class Album {
     if (this.isOpen) this._render();
   }
 
-  async add(blob, name, caption) {
-    const print = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, caption, blob };
+  // extra: writing — what the notes in it say; strange — you didn't take it
+  async add(blob, name, caption, extra = {}) {
+    const print = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, caption, blob, ...extra };
     this.prints.push(print);
     this._changed();
     await this.ready;
@@ -90,6 +92,8 @@ export class Album {
     if (i >= 0) {
       const p = this.prints[i];
       this.big.src = this._url(p); this.big.alt = `Photograph, ${p.caption}`;
+      this.words.textContent = p.writing || (p.strange ? 'You didn’t take this one.' : '');
+      this.words.hidden = !this.words.textContent;
       this.view.querySelector('[data-act=next]').disabled = i === 0;
       this.view.querySelector('[data-act=prev]').disabled = i === n - 1;
       if (was < 0) this.view.querySelector('[data-act=back]').focus();

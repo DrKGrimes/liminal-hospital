@@ -8,6 +8,7 @@ import { UI } from './ui.js';
 import { Dread } from './dread.js';
 import { Album } from './album.js';
 import { Camera35, FILM_START, FILM_ROLL } from './photo.js';
+import { Notes } from './notes.js';
 import * as PR from './props.js';
 
 const params = new URLSearchParams(location.search);
@@ -93,8 +94,15 @@ const album = new Album({
   onClose: resume => { if (resume && albumFromPlay) start(); },
 });
 let albumFromPlay = false;       // opened mid-walk, so closing it goes back to walking
+const notes = new Notes({
+  seed,
+  facts: () => ({
+    shots: photo.shots, strange: photo.strange, relics: relicsCarried, caught: timesCaught,
+    minutes: Math.max(1, Math.round(dread.played / 60)),
+  }),
+});
 const photo = new Camera35({
-  renderer, scene, camera, player, world, audio, ui, dread, album,
+  renderer, scene, camera, player, world, audio, ui, dread, album, notes,
   nextTier: () => { let t = 1; while (cards.has(t)) t++; return t; },
 });
 
@@ -102,6 +110,7 @@ const photo = new Camera35({
 const cards = new Set();
 const relics = [];            // {type, id}, in the order they were taken
 let relicsCarried = 0;
+let timesCaught = 0;
 let fogDarken = 0;
 world.hasCard = tier => cards.has(tier);
 
@@ -193,6 +202,7 @@ function updateLightPool() {
 // You come round in somebody's bed, in the same ward, one object lighter. The
 // object goes back to where you found it.
 function wake() {
+  timesCaught++;
   const zone = Math.max(0, currentZone), here = player.pos;
   const bx0 = Math.floor(here.x / CELL / P), bz0 = Math.floor(here.z / CELL / P);
   const rooms = new Map();
@@ -241,6 +251,7 @@ function wake() {
 
 // ---------------------------------------------------------------- interaction
 let promptTarget = null;
+let blankSeen = false;
 function updateInteraction() {
   promptTarget = null;
   const near = world.pickupsNear(player.pos.x, player.pos.z, 2.7);
@@ -257,6 +268,11 @@ function updateInteraction() {
       : p.type === 'film' ? 'roll of film' : PR.RELIC_NAMES[p.relic];
     ui.setPrompt(`E — take the ${label}`);
   } else ui.setPrompt('');
+
+  if (!blankSeen && !notes.count && world.notesNear(player.pos.x, player.pos.z, 2.6).some(n => dread.canRead(n, 2.6))) {
+    blankSeen = true;
+    ui.say('A sheet of paper, taped up with care. Blank, to look at.');
+  }
 
   // relic proximity drone
   let closeness = 0;
@@ -333,6 +349,9 @@ if (saved) {
   relics.push(...(saved.relicList || []));
   photo.film = saved.film ?? FILM_START;
   photo.signSeen = !!saved.signSeen;
+  photo.shots = saved.shots || 0; photo.strange = saved.strange || 0;
+  photo.strangeAt = saved.strangeAt ?? photo.strangeAt;
+  Object.assign(notes.found, saved.notes); timesCaught = saved.caught || 0;
   dread.played = saved.played || 0; dread.taught = !!saved.taught;
   maxDepth = saved.maxDepth || 0;
   visitedReception = !!saved.reception; visitedCorridor = !!saved.corridor;
@@ -347,6 +366,8 @@ function saveGame() {
       x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch,
       cards: [...cards], collected: [...world.collected], relics: relicsCarried,
       relicList: relics, film: photo.film, signSeen: photo.signSeen,
+      shots: photo.shots, strange: photo.strange, strangeAt: photo.strangeAt,
+      notes: notes.found, caught: timesCaught,
       played: Math.round(dread.played), taught: dread.taught,
       maxDepth, reception: visitedReception, corridor: visitedCorridor,
       milestones: depthMilestones.map(m => !!m.done),
@@ -439,7 +460,10 @@ function frame(nowMs) {
   if (started || TEST) {
     player.update(dt);
     world.update(dt, player.pos, t);
-    if (player.enabled) dread.update(dt);
+    if (player.enabled) {
+      dread.update(dt);
+      if (dread.auto) photo.watch(dt);
+    }
     applyLight(dread.light);
     updateFlicker(dt, t);
     updateLightPool();
@@ -494,6 +518,6 @@ window.__game = {
   },
   look(yaw, pitch = 0) { player.yaw = yaw; player.pitch = pitch; },
   press(code, down = true) { player.keys[code] = down; },
-  dread, camera35: photo, album,
+  dread, camera35: photo, album, notes,
   photo: save => photo.take(!!save)?.canvas ?? null,
 };

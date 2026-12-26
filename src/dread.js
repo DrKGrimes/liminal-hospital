@@ -57,6 +57,13 @@ export class Dread {
     this._s.center.set(x, 1.0, z); this._s.radius = r;
     return this._frustum.intersectsSphere(this._s);
   }
+  // is this sheet of paper close enough, and square enough, to read?
+  canRead(n, max) {
+    const p = this.player.pos, dx = p.x - n.x, dz = p.z - n.z, d = Math.hypot(dx, dz);
+    if (d > max || (dx * n.nx + dz * n.nz) < d * 0.4) return false;
+    this._s.center.set(n.x, n.y, n.z); this._s.radius = 0.1;
+    return this._frustum.intersectsSphere(this._s) && this.world.sightClear(p.x, p.z, n.x + n.nx * 0.2, n.z + n.nz * 0.2);
+  }
   sees(x, z, max = 32) {
     const p = this.player.pos;
     return Math.hypot(x - p.x, z - p.z) < max && this.inFrame(x, z)

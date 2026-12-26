@@ -257,6 +257,7 @@ class Chunk {
     this.pickups = [];     // {id,type,tier,relic,mesh,x,z,baseY}
     this.mannequins = [];  // {group,x,z,collider,chunk}
     this.beds = [];        // {x,z,ry}
+    this.notes = [];       // {id,sheet,x,y,z,nx,nz}, n: which way it faces
     this.live = true;
     this.panels = [];      // {x,z} world metres, index into instanced mesh
     this.panelMesh = null;
@@ -450,6 +451,7 @@ class Chunk {
       else if (info.kind === 'room' && x === info.rx0 && z === info.rz0 && !dressedRooms.has(info.key)) {
         dressedRooms.add(info.key);
         this.dressRoom(info);
+        this.pinNote(info);
       } else if (info.kind === 'bay' && cm(x) === 1 && cm(z) === 1) {
         this.dressBay(info, x, z);
       }
@@ -598,6 +600,33 @@ class Chunk {
         if (rr('iv') < 0.5) this.addProp(PR.ivStand(), x0 + 0.8, z0 + 0.8);
         break;
     }
+  }
+
+  addNote(id, x, z, nx, nz, y = 1.55) {
+    const g = PR.note();
+    g.position.set(x, y, z); g.rotation.y = Math.atan2(nx, nz);
+    this.group.add(g);
+    this.notes.push({ id, sheet: g.userData.sheet, x, y, z, nx, nz });
+  }
+  // some rooms have a sheet of paper on a clear stretch of wall
+  pinNote(info) {
+    if (rand('note', info.rx0, info.rz0) > 0.16) return;
+    const spots = [], dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (let x = info.rx0; x <= info.rx1; x++) for (let z = info.rz0; z <= info.rz1; z++) {
+      if (dirs.some(([dx, dz]) => edge(x, z, x + dx, z + dz).type === 'door')) continue;   // an open door would hide it
+      for (const [dx, dz] of dirs) {
+        if (edge(x, z, x + dx, z + dz).type !== 'wall') continue;
+        const off = CELL / 2 - WALL_T / 2 - 0.01, px = wx(x) + dx * off, pz = wx(z) + dz * off;
+        // nothing solid in front of it, nothing else hung there
+        const ax = px - dx * 0.5, az = pz - dz * 0.5, hx = dx ? 0.4 : 0.45, hz = dx ? 0.45 : 0.4;
+        if (this.colliders.some(c => c.x0 < ax + hx && c.x1 > ax - hx && c.z0 < az + hz && c.z1 > az - hz)) continue;
+        if (this.group.children.some(o => o.position.y > 0.9 && Math.hypot(o.position.x - px, o.position.z - pz) < 1)) continue;
+        spots.push({ id: `n${x}_${z}_${dx}_${dz}`, px, pz, dx, dz });
+      }
+    }
+    if (!spots.length) return;
+    const s = spots[hash('notei', info.rx0, info.rz0) % spots.length];
+    this.addNote(s.id, s.px, s.pz, -s.dx, -s.dz);
   }
 
   dressAnomaly(kind, info, x0, z0, x1, z1) {
@@ -776,6 +805,8 @@ class Chunk {
     pb1.group.position.set(cx - 6.6, 1.85, zN + 0.16); this.group.add(pb1.group);
     const pb2 = PR.portrait(0);
     pb2.group.position.set(cx + 6.6, 1.85, zN + 0.16); this.group.add(pb2.group);
+    // the first of the patient notes, taped to the front of the desk
+    this.addNote('reception', cx - 1.1, zN + 3.2 + 0.305, 0, 1, 0.62);
     // waiting chairs, west side, all facing the desk-ish
     for (let rI = 0; rI < 3; rI++) for (let i = 0; i < 6; i++) {
       if (rand('rcskip', rI, i) < 0.18) continue;
@@ -932,6 +963,13 @@ export class World {
     const out = [];
     for (const ch of this.chunks.values()) for (const m of ch.mannequins) {
       if ((m.x - px) ** 2 + (m.z - pz) ** 2 < r * r) out.push(m);
+    }
+    return out;
+  }
+  notesNear(px, pz, r) {
+    const out = [];
+    for (const ch of this.chunks.values()) for (const n of ch.notes) {
+      if ((n.x - px) ** 2 + (n.z - pz) ** 2 < r * r) out.push(n);
     }
     return out;
   }

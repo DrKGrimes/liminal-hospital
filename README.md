@@ -58,7 +58,8 @@ screen forgets that hospital and starts a new one.
   clocks all stopped at 3:33, audiences of chairs facing a single bed, rooms
   of identical plants, rooms containing only one shoe.
 - **The camera** — film is limited, and more can be found. Prints don't always
-  match what you saw: look closely at signs, clocks and corridors.
+  match what you saw: look closely at signs, clocks, corridors and
+  anything that seems to be blank. Check the album now and then.
 - **The figure** — at first it only crosses a distant junction. Go deeper, stay
   longer or carry more, and it takes an interest. Being caught isn't the end,
   but it costs you.
@@ -79,6 +80,7 @@ screen forgets that hospital and starts a new one.
 | `src/ui.js` | DOM HUD: captions, prompts, inventory chips |
 | `src/dread.js` | Pacing, the figure, moving mannequins, blackouts, being caught |
 | `src/album.js` | The photo album: viewing, keeping and downloading prints |
+| `src/notes.js` | The patient notes, which only the camera can read |
 | `src/photo.js` | Film, what the camera sees, the sepia print |
 | `src/main.js` | Renderer, light pool, flicker, waking up, saving, game loop |
 

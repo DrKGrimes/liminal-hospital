@@ -311,6 +311,26 @@ export function mannequin(headTurn = 0, tilt = 0) {
 }
 
 // ---------------------------------------------------------------- the figure
+// you, as somebody standing behind you would see you
+export function you() {
+  const g = mannequin().group, hair = lam(0x4a4038);
+  sph(g, hair, 0.116, 0, 1.685, -0.036);
+  return g;
+}
+
+// a blank sheet taped to a wall; userData.sheet is the paper itself
+export function note() {
+  const g = new THREE.Group();
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.62), lam(0xfaf8f0));
+  sheet.position.z = 0.012; g.add(sheet);
+  for (const sx of [-1, 1]) {
+    const tape = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.045), lam(0xd3c48f));
+    tape.position.set(sx * 0.2, 0.3, 0.016); tape.rotation.z = sx * -0.7; g.add(tape);
+  }
+  g.userData.sheet = sheet;
+  return g;
+}
+
 export function figure() {
   const g = new THREE.Group();
   const m = new THREE.MeshBasicMaterial({ color: 0x23282b, transparent: true, opacity: 0.85 });
@@ -465,7 +485,7 @@ const POSTER_SLOGANS = [
 export const POSTER_REAL_COUNT = POSTER_FILES.length;
 export const POSTER_COUNT = POSTER_FILES.length + POSTER_SLOGANS.length;
 
-function agedPaper(ctx, w, h, tone = '#ece3cb') {
+export function agedPaper(ctx, w, h, tone = '#ece3cb') {
   ctx.fillStyle = tone; ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 130; i++) {
     ctx.fillStyle = `rgba(120,100,70,${0.02 + (i % 4) * 0.012})`;
