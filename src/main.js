@@ -9,7 +9,25 @@ import * as PR from './props.js';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
-const seed = params.get('seed') ? (parseInt(params.get('seed'), 10) >>> 0) : (Math.random() * 0xffffffff) >>> 0;
+
+// ---------------------------------------------------------------- saved progress
+// One save per hospital, plus a note of the last one visited. LAYOUT changes
+// whenever generation does, so an old save can't leave you inside a wall.
+const LAYOUT = 2;
+const SAVE = 'liminal-hospital:';
+const SAVING = !TEST || params.has('save');
+function readSave(s) {
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE + s));
+    return d && d.layout === LAYOUT && Number.isFinite(d.x) && Number.isFinite(d.z) ? d : null;
+  } catch { return null; }
+}
+let lastSeed = null;
+try { lastSeed = SAVING ? localStorage.getItem(SAVE + 'last') : null; } catch { /* storage blocked */ }
+const seed = params.get('seed') ? (parseInt(params.get('seed'), 10) >>> 0)
+  : lastSeed !== null && readSave(lastSeed) ? (+lastSeed >>> 0)
+  : (Math.random() * 0xffffffff) >>> 0;
+const saved = SAVING ? readSave(seed) : null;
 setSeed(seed);
 document.getElementById('seedlabel').textContent = 'SEED ' + seed;
 
@@ -46,6 +64,7 @@ const ui = new UI();
 
 player.pos.set(2, 1.62, 33.5);
 player.setFacing(0); // facing -z: the entrance doors
+player.onStep = running => audio.footstep(running);
 
 // pooled point lights that follow the nearest ceiling panels
 const LIGHTS = 6;
@@ -216,6 +235,7 @@ window.addEventListener('keydown', e => {
       if (relicsCarried === 3) setTimeout(() => ui.say('Three. The hum has changed key.'), 7000);
     }
     refreshInv();
+    saveGame();
     promptTarget = null;
   }
 });
@@ -255,6 +275,33 @@ function updateNarrative() {
     }
   }
 }
+
+// ---------------------------------------------------------------- save & resume
+if (saved) {
+  player.pos.x = saved.x; player.pos.z = saved.z;
+  player.yaw = saved.yaw || 0; player.pitch = saved.pitch || 0;
+  for (const t of saved.cards || []) cards.add(t);
+  for (const id of saved.collected || []) world.collected.add(id);
+  relicsCarried = saved.relics || 0;
+  maxDepth = saved.maxDepth || 0;
+  visitedReception = !!saved.reception; visitedCorridor = !!saved.corridor;
+  depthMilestones.forEach((m, i) => { m.done = !!(saved.milestones || [])[i]; });
+}
+let forgetting = false;
+function saveGame() {
+  if (!SAVING || !started || forgetting) return;
+  try {
+    localStorage.setItem(SAVE + seed, JSON.stringify({
+      layout: LAYOUT,
+      x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch,
+      cards: [...cards], collected: [...world.collected], relics: relicsCarried,
+      maxDepth, reception: visitedReception, corridor: visitedCorridor,
+      milestones: depthMilestones.map(m => !!m.done),
+    }));
+    localStorage.setItem(SAVE + 'last', String(seed));
+  } catch { /* storage full or blocked: play on without saving */ }
+}
+addEventListener('pagehide', saveGame);
 
 // ---------------------------------------------------------------- photo mode
 function ordinal(n) {
@@ -330,8 +377,22 @@ window.addEventListener('keydown', e => {
 // ---------------------------------------------------------------- start flow
 let started = false;
 const overlay = document.getElementById('overlay');
+const again = document.getElementById('again');
+if (saved) {
+  overlay.querySelector('.start').textContent = 'click to return';
+  again.hidden = false;
+}
+// leaving for good takes two clicks
+again.addEventListener('click', e => {
+  e.stopPropagation();
+  if (!again.dataset.sure) { again.dataset.sure = '1'; again.textContent = 'forget everything? click again'; return; }
+  forgetting = true;
+  try { localStorage.removeItem(SAVE + seed); localStorage.removeItem(SAVE + 'last'); } catch { /* nothing saved */ }
+  location.reload();
+});
 function start() {
   audio.init(); audio.resume();
+  audio.setRelicsCarried(relicsCarried);
   if (!TEST) renderer.domElement.requestPointerLock();
   ui.hideOverlay();
   player.enabled = true;
@@ -339,15 +400,17 @@ function start() {
     started = true;
     ui.fadeIn();
     setTimeout(() => ui.say('ST. CURWEN GENERAL HOSPITAL', 4000), 1200);
-    setTimeout(() => ui.say('Visiting hours ended some time ago.', 4500), 6200);
+    setTimeout(() => ui.say(saved ? 'You never left.' : 'Visiting hours ended some time ago.', 4500), 6200);
   }
 }
 overlay.addEventListener('click', start);
 document.addEventListener('pointerlockchange', () => {
   if (!TEST && started && document.pointerLockElement === null) {
     player.enabled = false;
+    saveGame();
     ui.showOverlay();
     overlay.querySelector('.start').textContent = 'click to resume';
+    again.hidden = !SAVING; again.textContent = 'begin again'; delete again.dataset.sure;
   }
 });
 if (TEST) { setTimeout(start, 300); }
@@ -360,7 +423,7 @@ world.processQueue(9);
 let nowSec = 0;
 let last = performance.now();
 let fovTarget = 72;
-const clockEl = { acc: 0 };
+const clockEl = { acc: 0, save: 0 };
 
 function frame(nowMs) {
   requestAnimationFrame(frame);
@@ -384,6 +447,8 @@ function frame(nowMs) {
       clockEl.acc = 0;
       world.ensure(player.pos.x, player.pos.z);
     }
+    clockEl.save += dt;
+    if (clockEl.save > 5) { clockEl.save = 0; saveGame(); }
 
     // distant sounds
     const ev = audio.maybeDistant(dt, currentZone);

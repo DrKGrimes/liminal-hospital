@@ -10,7 +10,7 @@ export const WALL_H = 3.2;      // wall height
 export const P = 6;             // corridor period (5-cell blocks + 1 corridor)
 
 let SEED = 1;
-export function setSeed(s) { SEED = s >>> 0; }
+export function setSeed(s) { SEED = s >>> 0; gcardCache.clear(); starterCache = null; }
 export function getSeed() { return SEED; }
 
 function h32(x) {
@@ -103,6 +103,29 @@ export const walkable = info =>
   info.kind === 'corridor' || info.kind === 'room' || info.kind === 'bay' ||
   info.kind === 'reception' || info.kind === 'outside';
 
+// ---------------------------------------------------------------- corridor maze
+// Corridors run between junctions (every P cells). Some stretches are walled
+// off, but every junction keeps one open stretch leading back towards
+// reception, so nothing in the grid can ever be cut off. A stretch is blocked
+// at most once, so no dead pocket can form between two blockages.
+// Junction (0,1) lies under reception, so the two behind it route round it.
+function wayBack(a, b) {              // axis of the junction's guaranteed stretch
+  if (a === 0) return 'z';
+  if (b === 0) return 'x';
+  if (b === 1 && Math.abs(a) === 1) return 'z';
+  if (a === 1 && b === 2) return 'z';
+  return hash('back', a, b) % 2 ? 'x' : 'z';
+}
+// axis: direction the stretch runs; line: its row/column; s: joins junctions s and s+1
+function stretchBlockedAt(axis, line, s) {
+  const far = s >= 0 ? s + 1 : s;     // the junction further from reception
+  const back = axis === 'z' ? wayBack(line, far) : wayBack(far, line);
+  if (back === axis) return 0;
+  if (axis === 'x' && line === 2 && s === 0) return 0;   // (0,2) goes via (1,2)
+  if (rand('blockp', axis, line, s) >= 0.9) return 0;
+  return 1 + hash('blocki', axis, line, s) % (P - 2);    // blocked after this cell
+}
+
 // ---------------------------------------------------------------- room doors
 // Each room picks 1-2 door cells on sides that face a corridor.
 function roomDoorEdges(info) {
@@ -153,14 +176,14 @@ export function edge(ax, az, bx, bz) {
   // ---- security rings between zones
   let base = null;
   if (kinds === 'corridor|corridor') {
-    // blockages make the corridor grid maze-like; never block junctions
+    // blockages make the corridor grid maze-like; never at a junction
     const junc = (i => i.onX && i.onZ);
     if (junc(A) || junc(B)) base = { type: 'open' };
     else {
-      const blocked = ax === bx
-        ? rand('cbz', ax, Math.min(az, bz)) < 0.10
-        : rand('cbx', Math.min(ax, bx), az) < 0.10;
-      base = { type: blocked ? 'wall' : 'open' };
+      const alongZ = ax === bx;
+      const lo = alongZ ? Math.min(az, bz) : Math.min(ax, bx);
+      const at = stretchBlockedAt(alongZ ? 'z' : 'x', bcoord(alongZ ? ax : az), bcoord(lo));
+      base = { type: at === cm(lo) ? 'wall' : 'open' };
     }
   } else if (kinds === 'corridor|room' || kinds === 'room|corridor') {
     const R = A.kind === 'room' ? A : B;
@@ -196,11 +219,14 @@ export function edge(ax, az, bx, bz) {
 export function spawnAt(x, z, info) {
   if (info.kind !== 'room') return null;
   // only one candidate cell per room (its anchor) so rooms hold at most one item
-  if (x !== info.rx0 + hash('sx', info.rx0, info.rz0) % (info.rx1 - info.rx0 + 1)) return null;
-  if (z !== info.rz0 + hash('sz', info.rx0, info.rz0) % (info.rz1 - info.rz0 + 1)) return null;
+  const [ax, az] = anchorCell(info);
+  if (x !== ax || z !== az) return null;
 
   const g = guaranteedCard(info.zone + 1);
   if (g && g[0] === x && g[1] === z) return { type: 'card', tier: info.zone + 1 };
+  if (info.zone === 0 && info.key === starters().relicRoom) {
+    return { type: 'relic', relic: hash('relic', x, z) % 5 };
+  }
 
   const r = rand('spawn', x, z);
   if (r < 0.06) return { type: 'card', tier: info.zone + 1 };
@@ -210,41 +236,79 @@ export function spawnAt(x, z, info) {
   return null;
 }
 
+// The one cell in a room where an item may stand.
+function anchorCell(inf) {
+  return [
+    inf.rx0 + hash('sx', inf.rx0, inf.rz0) % (inf.rx1 - inf.rx0 + 1),
+    inf.rz0 + hash('sz', inf.rx0, inf.rz0) % (inf.rz1 - inf.rz0 + 1),
+  ];
+}
+
+// Can someone holding cards up to `maxTier` walk into this room? Any junction
+// in zones 0..maxTier leads back to reception, so it is enough to get from one
+// of the room's doors to such a junction.
+function roomReachable(inf, maxTier) {
+  const passes = e => e.type === 'open' || e.type === 'door' || (e.type === 'security' && e.tier <= maxTier);
+  for (const [x, z, ox, oz] of roomDoorEdges(inf)) {
+    if (!passes(edge(x, z, ox, oz))) continue;
+    const [sx, sz] = cm(ox) === 0 ? [0, 1] : [1, 0];
+    for (const dir of [1, -1]) {
+      let cx = ox, cz = oz;
+      while (passes(edge(cx, cz, cx + sx * dir, cz + sz * dir))) {
+        cx += sx * dir; cz += sz * dir;
+        const c = cellInfo(cx, cz);
+        if (c.kind !== 'corridor') break;
+        if (c.onX && c.onZ) { if (c.zone <= maxTier) return true; break; }
+      }
+    }
+  }
+  return false;
+}
+
+// Nearest reachable room to a hashed spot in the middle of a zone.
+function findRoom(salt, zone, exclude = []) {
+  const lo = zone >= 1 ? zoneRadius(zone - 1) : 0;
+  const d = (lo + zoneRadius(zone)) / 2;
+  const theta = rand(salt, zone + 1) * Math.PI * 2;
+  const bx = Math.round(d * Math.cos(theta) / (CELL * P));
+  const bz = Math.round(d * Math.sin(theta) / (CELL * P));
+  for (let ring = 0; ring < 8; ring++) {
+    for (let dx = -ring; dx <= ring; dx++) for (let dz = -ring; dz <= ring; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+      const cx = (bx + dx) * P + 3, cz = (bz + dz) * P + 3;
+      if (inRect(REC.rect, cx, cz)) continue;
+      const inf = cellInfo(cx, cz);
+      if (inf.kind === 'room' && inf.zone === zone && !exclude.includes(inf.key)
+          && roomReachable(inf, zone)) return inf;
+    }
+  }
+  return null;
+}
+
 // Deterministic fallback so every zone always contains at least one card for
-// the next ring, at a hashed angle in the middle of the zone.
+// the next ring, somewhere the player can actually get to.
 const gcardCache = new Map();
 export function guaranteedCard(tier) {
   if (tier < 1) return null;
-  if (gcardCache.has(tier)) return gcardCache.get(tier);
-  const lo = tier >= 2 ? zoneRadius(tier - 2) : 0;
-  const hi = zoneRadius(tier - 1);
-  const theta = rand('gcard', tier) * Math.PI * 2;
-  const d = (lo + hi) / 2;
-  let bx = Math.round(d * Math.cos(theta) / (CELL * P));
-  let bz = Math.round(d * Math.sin(theta) / (CELL * P));
-  // spiral out to the nearest rooms-kind block in the right zone
-  let found = null;
-  outer:
-  for (let ring = 0; ring < 8 && !found; ring++) {
-    for (let dx = -ring; dx <= ring; dx++) for (let dz = -ring; dz <= ring; dz++) {
-      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
-      const tx = bx + dx, tz = bz + dz;
-      const cx = tx * P + 3, czz = tz * P + 3;
-      if (inRect(REC.rect, cx, czz)) continue;
-      const inf = cellInfo(cx, czz);
-      if (inf.kind === 'room' && inf.zone === tier - 1) { found = [tx, tz]; break outer; }
-    }
+  if (!gcardCache.has(tier)) {
+    const inf = findRoom('gcard', tier - 1);
+    gcardCache.set(tier, inf && anchorCell(inf));
   }
-  let cell = null;
-  if (found) {
-    const inf = cellInfo(found[0] * P + 3, found[1] * P + 3);
-    cell = [
-      inf.rx0 + hash('sx', inf.rx0, inf.rz0) % (inf.rx1 - inf.rx0 + 1),
-      inf.rz0 + hash('sz', inf.rx0, inf.rz0) % (inf.rz1 - inf.rz0 + 1),
-    ];
+  return gcardCache.get(tier);
+}
+
+// The first ward always holds at least one strange object and one wrong room.
+let starterCache = null;
+export function starters() {
+  if (!starterCache) {
+    const g = guaranteedCard(1);
+    const used = g ? [cellInfo(g[0], g[1]).key] : [];
+    const relic = findRoom('grelic', 0, used);
+    if (relic) used.push(relic.key);
+    const odd = findRoom('godd', 0, used);
+    starterCache = { relicRoom: relic && relic.key, oddRoom: odd && odd.key };
   }
-  gcardCache.set(tier, cell);
-  return cell;
+  return starterCache;
 }
 
 // ---------------------------------------------------------------- dressing
@@ -258,7 +322,7 @@ export function roomStyle(info) {
     return { anomaly: 'boardRoom' };
   }
   const anomChance = 0.10 + info.zone * 0.05;
-  if (r < anomChance) {
+  if (r < anomChance || (info.zone === 0 && info.key === starters().oddRoom)) {
     const anomalies = ['chairCircle', 'clockWall', 'plantRoom', 'bedAudience', 'paperRoom', 'emptyHum', 'mannequins', 'mannequinCircle'];
     return { anomaly: anomalies[h % anomalies.length] };
   }

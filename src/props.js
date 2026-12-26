@@ -161,19 +161,23 @@ export function vending(emissiveColor = 0x9fd8e8) {
   return { group: g, collider: { hx: 0.5, hz: 0.4 }, light: { color: emissiveColor, y: 1.1, z: 0.5 } };
 }
 
-export function clock(time = '3:33') {
+export function clock(h = 3, m = 33) {
   // wall clock, hands frozen at 3:33
   const g = new THREE.Group();
   const face = new THREE.Mesh(new THREE.CircleGeometry(0.22, 24), MAT.paper());
   g.add(face);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.015, 6, 24), MAT.darkSteel());
   g.add(rim);
-  const hour = new THREE.Mesh(_box, MAT.black());
-  hour.scale.set(0.02, 0.1, 0.01); hour.position.set(0.05, 0.04, 0.012); hour.rotation.z = -Math.PI * 0.55;
-  g.add(hour);
-  const min = new THREE.Mesh(_box, MAT.black());
-  min.scale.set(0.015, 0.17, 0.01); min.position.set(-0.045, 0.06, 0.013); min.rotation.z = Math.PI * 0.31;
-  g.add(min);
+  const hand = (turn, w, len, z) => {   // turn: fraction of a full circle, clockwise from 12
+    const a = turn * Math.PI * 2, mid = len / 2 - 0.015;
+    const mesh = new THREE.Mesh(_box, MAT.black());
+    mesh.scale.set(w, len, 0.01);
+    mesh.position.set(Math.sin(a) * mid, Math.cos(a) * mid, z);
+    mesh.rotation.z = -a;
+    g.add(mesh);
+  };
+  hand((h % 12 + m / 60) / 12, 0.02, 0.11, 0.012);
+  hand(m / 60, 0.015, 0.18, 0.013);
   return { group: g, collider: null };
 }
 

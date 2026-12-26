@@ -102,6 +102,22 @@ function tquad(w, d, x, y, z, up = true) {
 
 export const wx = c => c * CELL + CELL / 2;   // cell -> world centre
 
+const DOOR_W = 1.1;        // room doorway opening
+const DOOR_CLEAR = 1.0;    // floor kept clear either side of a doorway
+// would a solid prop covering this rectangle stand in a room doorway?
+function blocksDoorway(x0, z0, x1, z1) {
+  const c = v => Math.floor(v / CELL);
+  for (let x = c(x0) - 1; x <= c(x1) + 1; x++) for (let z = c(z0) - 1; z <= c(z1) + 1; z++) {
+    for (const [dx, dz] of [[1, 0], [0, 1]]) {
+      const ex = wx(x) + dx * CELL / 2, ez = wx(z) + dz * CELL / 2;
+      const hx = dx ? DOOR_CLEAR : DOOR_W / 2, hz = dx ? DOOR_W / 2 : DOOR_CLEAR;
+      if (x1 <= ex - hx || x0 >= ex + hx || z1 <= ez - hz || z0 >= ez + hz) continue;
+      if (edge(x, z, x + dx, z + dz).type === 'door') return true;
+    }
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- doors
 class DoorEntity {
   // kind: 'security' | 'slide'
@@ -247,7 +263,6 @@ class Chunk {
   addProp(p, mx, mz, ry = 0) {
     p.group.position.set(mx, 0, mz);
     if (ry) p.group.rotation.y = ry;
-    this.group.add(p.group);
     if (p.collider) {
       // conservative AABB for rotated colliders
       const r = Math.abs(Math.sin(ry)) > 0.3 && Math.abs(Math.cos(ry)) > 0.3
@@ -255,8 +270,11 @@ class Chunk {
         : null;
       const hx = r || (Math.abs(Math.cos(ry)) > 0.7 ? p.collider.hx : p.collider.hz);
       const hz = r || (Math.abs(Math.cos(ry)) > 0.7 ? p.collider.hz : p.collider.hx);
-      this.colliders.push({ x0: mx - hx, z0: mz - hz, x1: mx + hx, z1: mz + hz });
+      const c = { x0: mx - hx, z0: mz - hz, x1: mx + hx, z1: mz + hz };
+      if (blocksDoorway(c.x0, c.z0, c.x1, c.z1)) return p.group;   // leave it out
+      this.colliders.push(c);
     }
+    this.group.add(p.group);
     return p.group;
   }
 
@@ -336,10 +354,19 @@ class Chunk {
           }
         } else if (et.type === 'door') {
           // swing-door opening: jambs + header + ajar panel
-          const dw = 1.1, side = (CELL - dw) / 2;
+          const dw = DOOR_W, side = (CELL - dw) / 2;
           push(wgeo(side + WALL_T / 2, WALL_H, WALL_H / 2, -(CELL / 2) + side / 2 - WALL_T / 4));
           push(wgeo(side + WALL_T / 2, WALL_H, WALL_H / 2, (CELL / 2) - side / 2 + WALL_T / 4));
           plains.push(wgeo(dw, WALL_H - 2.1, 2.1 + (WALL_H - 2.1) / 2));
+          // the wall either side is solid; the gap is a touch wider than it
+          // looks so the player doesn't snag on the frame
+          for (const s of [-1, 1]) {
+            const a = s * (dw / 2 + 0.1), b = s * CELL / 2;
+            const lo = Math.min(a, b), hi = Math.max(a, b), t = WALL_T / 2;
+            this.colliders.push(alongX
+              ? { x0: ex + lo, x1: ex + hi, z0: ez - t, z1: ez + t }
+              : { x0: ex - t, x1: ex + t, z0: ez + lo, z1: ez + hi });
+          }
           const ang = rand('ajar', x * 3 + dx, z * 3 + dz);
           if (ang > 0.25) { // most doors hang open at some angle
             const panelM = new THREE.Mesh(new THREE.BoxGeometry(1.02, 2.04, 0.05), new THREE.MeshLambertMaterial({ color: 0xdfe3df }));

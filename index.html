@@ -58,6 +58,9 @@
     margin-bottom:42px; }
   #overlay .start { color:#39464a; font-size:14px; letter-spacing:0.22em; text-transform:uppercase;
     border:1px solid #9fb0b4; padding:12px 30px; border-radius:2px; }
+  #overlay .again { background:none; border:0; padding:10px 16px; margin-top:14px; cursor:pointer;
+    font:inherit; color:#7d8a8e; font-size:12px; letter-spacing:0.18em; text-transform:uppercase; }
+  #overlay .again:hover, #overlay .again:focus-visible { color:#39464a; text-decoration:underline; }
   #overlay .keys { color:#8d999d; font-size:12px; letter-spacing:0.12em; margin-top:34px; line-height:2; text-align:center; }
   #overlay .seed { position:absolute; bottom:14px; color:#aab6b9; font-size:11px; letter-spacing:0.18em; }
 
@@ -84,6 +87,7 @@
   <h1>Liminal Hospital</h1>
   <div class="sub">a walking simulator</div>
   <div class="start">click to enter</div>
+  <button class="again" id="again" type="button" hidden>begin again</button>
   <div class="keys">
     WASD — walk &nbsp;·&nbsp; mouse — look &nbsp;·&nbsp; shift — hurry &nbsp;·&nbsp; E — take<br>
     P — photograph &nbsp;·&nbsp; esc — pause

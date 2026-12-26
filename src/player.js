@@ -64,6 +64,7 @@ export class Player {
       dx = (fx * cos - fz * sin) * speed * dt;
       dz = (-fx * sin - fz * cos) * speed * dt;
     }
+    const px = this.pos.x, pz = this.pos.z;
     this.move(dx, dz);
 
     // head bob + stride events
@@ -71,7 +72,8 @@ export class Player {
     const rate = moving ? (running ? 11 : 7.4) : 0;
     this.bobPhase += rate * dt;
     const bob = moving ? Math.sin(this.bobPhase) * 0.035 : 0;
-    this.strideAcc += Math.hypot(dx, dz);
+    // ground actually covered, so leaning on a wall makes no footsteps
+    this.strideAcc += Math.min(Math.hypot(dx, dz), Math.hypot(this.pos.x - px, this.pos.z - pz));
     if (this.strideAcc > (running ? 2.3 : 1.85)) {
       this.strideAcc = 0;
       this.onStep && this.onStep(running);

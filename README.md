@@ -1,8 +1,8 @@
 # Liminal Hospital
 
 A gently creepy first-person walking simulator set in an endless, procedurally
-generated hospital. Built with Three.js — no build step, no assets; every
-mesh, texture, and sound is generated in code.
+generated hospital. Built with Three.js — no build step. Every mesh and sound
+is generated in code; only the portraits and some of the posters are images.
 
 You arrive outside at night that isn't night. The sliding doors are faulty.
 Reception is unstaffed. The corridors go on.
@@ -28,9 +28,14 @@ python3 -m http.server 8741
 | P | take a photograph (saves a captioned sepia print) |
 | Esc | pause |
 
+Progress is saved in your browser every few seconds, so refreshing or closing
+the page brings you back to the same spot. "Begin again" on the title or pause
+screen forgets that hospital and starts a new one.
+
 ### URL options
 - `?seed=12345` — play a specific world (the seed is shown on the title screen)
-- `?test` — auto-start without pointer lock (used for automated play-testing)
+- `?test` — auto-start without pointer lock (used for automated play-testing);
+  progress isn't saved unless you add `&save`
 
 ## What's in there
 
@@ -40,7 +45,7 @@ python3 -m http.server 8741
 - **Depth zones** — concentric "wards" ringed by locked glass security doors.
   The bumper stripe on the walls changes colour as you go deeper. Staff
   keycards for each ring are hidden in rooms of the ring before it (at least
-  one is always guaranteed to exist).
+  one is always guaranteed to exist, somewhere you can reach).
 - **Strange objects** — five lovecraftian relics on pedestals in distant
   rooms. Carrying them thickens the hum, darkens the fog, and eventually you
   start hearing whispers.

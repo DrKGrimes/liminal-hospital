@@ -57,6 +57,7 @@ export class AudioEngine {
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
     o1.connect(og); o2.connect(og); og.connect(lp); lp.connect(this.humGain);
     o1.start(); o2.start();
+    this.humOscs = [[o1, 60], [o2, 120.3]];
     // fluorescent hiss
     const hiss = this._noise();
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 7800; bp.Q.value = 2.5;
@@ -319,6 +320,9 @@ export class AudioEngine {
     if (!this.ctx) return;
     this.relicGain.gain.setTargetAtTime(Math.min(0.05, n * 0.011), this.ctx.currentTime, 2);
     this.setHumThickness(n * 0.15);
+    // from the third object on, the mains hum sinks a minor third
+    const key = n >= 3 ? Math.pow(2, -3 / 12) : 1;
+    for (const [o, f] of this.humOscs) o.frequency.setTargetAtTime(f * key, this.ctx.currentTime, 2);
   }
 
   setRelicProximity(closeness) { // 0..1
