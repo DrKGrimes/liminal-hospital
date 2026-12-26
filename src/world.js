@@ -4,9 +4,11 @@
 import * as THREE from 'three';
 import {
   CELL, WALL_H, P, cm, cellInfo, walkable, edge, spawnAt, roomStyle,
-  rand, hash, RECEPTION, zoneRadius,
+  rand, hash, RECEPTION, zoneRadius, roomLit, bayLit, bayVending,
 } from './gen.js';
 import * as PR from './props.js';
+import { lightField, panelsOf } from './lightfield.js';
+import { setLit } from './models.js';
 
 export const CHUNK = 12;                      // cells per chunk side (2 blocks)
 const WALL_T = 0.2;
@@ -267,6 +269,7 @@ class Chunk {
   addProp(p, mx, mz, ry = 0) {
     p.group.position.set(mx, 0, mz);
     if (ry) p.group.rotation.y = ry;
+    setLit(p.group, lightField.at(mx, mz) > 0.04);
     if (p.collider) {
       // conservative AABB for rotated colliders
       const r = Math.abs(Math.sin(ry)) > 0.3 && Math.abs(Math.cos(ry)) > 0.3
@@ -311,6 +314,7 @@ class Chunk {
     const panelPts = [];
     const x0 = this.ccx * CHUNK, z0 = this.ccz * CHUNK;
     const dressedRooms = new Set();
+    lightField.bake(x0, z0, CHUNK);
 
     for (let x = x0; x < x0 + CHUNK; x++) for (let z = z0; z < z0 + CHUNK; z++) {
       const info = cellInfo(x, z);
@@ -327,11 +331,16 @@ class Chunk {
 
       // light panels
       let panel = false;
+      const lit = info.kind === 'room' ? roomLit(info) : info.kind === 'bay' && bayLit(info);
       if (info.kind === 'corridor') panel = ((x + z) % 2 === 0);
-      else if (info.kind === 'room') panel = (x === Math.floor((info.rx0 + info.rx1) / 2) && z === Math.floor((info.rz0 + info.rz1) / 2));
+      else if (lit) {
+        // left on: more panels, and all of them working
+        const [ax, az, bx, bz] = info.kind === 'room' ? [info.rx0, info.rz0, info.rx1, info.rz1] : [info.bx * P + 1, info.bz * P + 1, info.bx * P + P - 1, info.bz * P + P - 1];
+        if (x === ax && z === az) for (const p of panelsOf(ax, az, bx, bz)) panelPts.push([p.x, p.z, Math.PI / 2, 0.45]);
+      } else if (info.kind === 'room') panel = (x === Math.floor((info.rx0 + info.rx1) / 2) && z === Math.floor((info.rz0 + info.rz1) / 2));
       else if (info.kind === 'bay') panel = (cm(x) === 2 || cm(x) === 4) && cm(z) === 3;
       else if (info.kind === 'reception') panel = (x % 2 === 0) && (z % 2 === 1);
-      if (panel) panelPts.push([mx, mz, info.kind === 'corridor' && info.onX && !info.onZ ? 0 : Math.PI / 2]);
+      if (panel) panelPts.push([mx, mz, info.kind === 'corridor' && info.onX && !info.onZ ? 0 : Math.PI / 2, info.kind === 'room' ? 0.6 : info.kind === 'reception' ? 0.5 : 1]);
 
       // walls / doors on the 4 edges (ownership rules avoid duplicates)
       const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -480,12 +489,12 @@ class Chunk {
       const m4 = new THREE.Matrix4();
       const warm = new THREE.Color(0xf6f7ef);
       for (let i = 0; i < panelPts.length; i++) {
-        const [px, pz, ry] = panelPts[i];
+        const [px, pz, ry, near] = panelPts[i];
         m4.makeRotationY(ry);
         m4.setPosition(px, WALL_H - 0.05, pz);
         im.setMatrixAt(i, m4);
         im.setColorAt(i, warm);
-        this.panels.push({ x: px, z: pz, i, mesh: im });
+        this.panels.push({ x: px, z: pz, i, mesh: im, near });   // near: how much it adds close to you
       }
       im.instanceColor.needsUpdate = true;
       this.group.add(im);
@@ -501,7 +510,7 @@ class Chunk {
       const v = hash('mannv', x, z) % 3;
       if (v === 0) {
         // dead centre of the corridor, facing along it
-        this.addProp(PR.mannequin(0, rand('mt', x, z) - 0.5), wx(x), wx(z), alongZ ? (hash('mf', x, z) % 2 ? 0 : Math.PI) : Math.PI / 2);
+        this.addProp(PR.mannequin(hash('mp', x, z) % 2, rand('mt', x, z) - 0.5), wx(x), wx(z), alongZ ? (hash('mf', x, z) % 2 ? 0 : Math.PI) : Math.PI / 2);
       } else {
         // an inch from the wall, facing it
         const side = hash('ms', x, z) % 2 ? 1 : -1;
@@ -522,7 +531,7 @@ class Chunk {
       case 0: this.addProp(PR.gurney(), mx, mz, dir + (rand('cr', x, z) - 0.5) * 0.4); break;
       case 1: this.addProp(PR.wheelchair(), mx + (alongZ ? 1.3 : off), mz + (alongZ ? off : 1.3), rand('cr', x, z) * 6.28); break;
       case 2: this.addProp(PR.ivStand(), mx + (alongZ ? 1.4 : off), mz + (alongZ ? off : 1.4)); break;
-      case 3: this.addProp(PR.plant(), mx + (alongZ ? 1.45 : off), mz + (alongZ ? off : 1.45)); break;
+      case 3: this.addProp(PR.plant(hash('pv', x, z)), mx + (alongZ ? 1.45 : off), mz + (alongZ ? off : 1.45)); break;
       case 4: { // a single chair facing the wall
         const fx = mx + (alongZ ? 1.35 : off), fz = mz + (alongZ ? off : 1.35);
         this.addProp(PR.chair(alongZ ? Math.PI / 2 : Math.PI), fx, fz);
@@ -583,7 +592,7 @@ class Chunk {
           if (rr('skip', i) < 0.15) continue;
           this.addProp(PR.chair(0), x0 + 0.9 + i * 0.85, z0 + 0.8);
         }
-        this.addProp(PR.plant(), x1 - 0.7, z1 - 0.7);
+        this.addProp(PR.plant(hh('pv')), x1 - 0.7, z1 - 0.7);
         if (rr('tv') < 0.5) {
           const t = PR.tv(rr('tvon') < 0.3);
           t.group.position.set(cx, 2.0, z1 - 0.15); t.group.rotation.y = Math.PI;
@@ -594,8 +603,7 @@ class Chunk {
       case 'vacated': default:
         // recently left: rumpled bed, knocked chair, scattered papers, a cup
         this.addProp(PR.bed(true), x0 + 1.2, czc);
-        { const ch = this.addProp(PR.chair(rr('ca') * 6.28), cx + 0.5, czc + 0.6);
-          if (rr('kn') < 0.45) { ch.rotation.z = Math.PI / 2; ch.position.y = 0.25; } }
+        this.addProp(PR.chair(rr('ca') * 6.28, rr('kn') < 0.45), cx + 0.5, czc + 0.6);
         this.addProp(PR.papers(5 + hh('pn') % 7, 2), cx, czc);
         if (rr('iv') < 0.5) this.addProp(PR.ivStand(), x0 + 0.8, z0 + 0.8);
         break;
@@ -654,7 +662,7 @@ class Chunk {
       case 'plantRoom': {
         for (let px = x0 + 0.8; px < x1 - 0.5; px += 1.1)
           for (let pz = z0 + 0.8; pz < z1 - 0.5; pz += 1.1)
-            this.addProp(PR.plant(), px, pz);
+            this.addProp(PR.plant(hh('pv')), px, pz);     // all the same plant, all turned the same way
         break;
       }
       case 'bedAudience': {
@@ -695,17 +703,13 @@ class Chunk {
         const aroundBed = hh('mwhat') % 2 === 0;
         if (aroundBed) this.addProp(PR.bed(true), cx, czc, (hh('mbr') % 2) * Math.PI / 2);
         else {
-          const p = PR.plant();
-          p.group.position.set(cx, 0.18, czc);
-          p.group.rotation.z = Math.PI / 2;
-          p.group.rotation.y = hh('mpr') % 6;
-          this.group.add(p.group);
+          this.addProp(PR.plant(0, true), cx, czc, hh('mpr') % 6);
         }
         const n = 7 + hh('mn') % 4;
         const rad = Math.min(w, d) / 2 - 1.2;
         for (let i = 0; i < n; i++) {
           const a = i / n * Math.PI * 2 + (hh('moff') % 10) / 10;
-          this.addProp(PR.mannequin(0, rand('mct', i, hh('m')) - 0.5),
+          this.addProp(PR.mannequin(hash('mcp', i, hh('m')) % 2, rand('mct', i, hh('m')) - 0.5),
             cx + Math.sin(a) * rad, czc + Math.cos(a) * rad, a + Math.PI);
         }
         break;
@@ -782,12 +786,12 @@ class Chunk {
         else this.addProp(PR.chair(facing), px, pz);
       }
     }
-    if (rr('vend') < 0.55) {
+    if (bayVending(info)) {
       const v = PR.vending();
       this.addProp(v, bx0 + 1.0, bz0 + 1.0, Math.PI / 4);
     }
-    this.addProp(PR.plant(), bx0 + CELL * 5 - 1, bz0 + 1);
-    if (rr('p2') < 0.5) this.addProp(PR.plant(), bx0 + 1, bz0 + CELL * 5 - 1);
+    this.addProp(PR.plant(hh('pv')), bx0 + CELL * 5 - 1, bz0 + 1);
+    if (rr('p2') < 0.5) this.addProp(PR.plant(hh('pv2')), bx0 + 1, bz0 + CELL * 5 - 1);
   }
 
   dressReception() {
@@ -814,8 +818,8 @@ class Chunk {
     }
     // east side: vending, plants, more chairs facing a wall
     const v = PR.vending(); this.addProp(v, wx(3) + 1.2, zN + 6, -Math.PI / 2);
-    this.addProp(PR.plant(), wx(3) + 1.3, zN + 2.5);
-    this.addProp(PR.plant(), wx(-3) - 1.0, zN + 2.5);
+    this.addProp(PR.plant(2), wx(3) + 1.3, zN + 2.5);
+    this.addProp(PR.plant(0), wx(-3) - 1.0, zN + 2.5);
     this.addProp(PR.wheelchair(), wx(2) + 1.5, zS - 2.2, Math.PI * 0.9);
     this.addProp(PR.papers(5), cx + 1.5, zN + 4.6);
     // patient information by the waiting chairs
@@ -837,7 +841,7 @@ class Chunk {
 
   dispose() {
     this.group.traverse(o => {
-      if (o.geometry && o.geometry !== this.world._sharedGeo) o.geometry.dispose?.();
+      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     });
   }
 }
@@ -977,12 +981,13 @@ export class World {
     const ch = this.chunkAt(x, z);
     if (!ch) return null;
     const before = ch.mannequins.length;
-    ch.addProp(PR.mannequin(0, Math.random() - 0.5), x, z);
+    ch.addProp(PR.mannequin(Math.random() < 0.5 ? 1 : 0, Math.random() - 0.5), x, z);
     return ch.mannequins.length > before ? ch.mannequins[before] : null;
   }
   moveMannequin(m, x, z) {
     const dx = x - m.x, dz = z - m.z, c = m.collider;
     m.x = x; m.z = z; m.group.position.x = x; m.group.position.z = z;
+    setLit(m.group, lightField.at(x, z) > 0.04);
     c.x0 += dx; c.x1 += dx; c.z0 += dz; c.z1 += dz;
   }
   removeMannequin(m) {

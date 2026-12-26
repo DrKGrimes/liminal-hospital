@@ -333,3 +333,14 @@ export function roomStyle(info) {
     : ['office', 'storage', 'exam', 'vacated'];
   return { style: styles[h % styles.length] };
 }
+
+// ---------------------------------------------------------------- lighting
+// Most of the building is dark until you are near. Some places have been left
+// lit, and can be seen from a long way off; fewer of them, the deeper you go.
+const LIT = { ward: 0.6, waiting: 0.45, exam: 0.3, vacated: 0.2, office: 0.15, storage: 0.05 };
+const fewer = zone => Math.max(0.4, 1 - zone * 0.13);
+export function roomLit(info) {
+  return rand('lit', info.rx0, info.rz0) < (LIT[roomStyle(info).style] ?? 0.3) * fewer(info.zone);
+}
+export function bayLit(info) { return rand('blit', info.bx, info.bz) < 0.3 * fewer(info.zone); }
+export function bayVending(info) { return rand('bay', info.bx, info.bz, 'vend') < 0.55; }

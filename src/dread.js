@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { CELL, cellInfo, edge, roomDoorEdges } from './gen.js';
 import * as PR from './props.js';
+import { lightField } from './lightfield.js';
 
 const pick = (a, b) => a + Math.random() * (b - a);
 const wx = c => c * CELL + CELL / 2;
@@ -15,6 +16,7 @@ const START_GAP = 14;        // metres behind you when it starts to follow
 const FOLLOW_GAP = 7;        // a follower comes no closer than this
 const CATCH = 1.15;
 const ESCAPE = 27;
+const MURK = 17;             // further off than this a dark shape is lost in the dark, unless it stands in light
 const HUNT_SPEED = 3.45;     // you walk at 3.1 and run at 5.0
 const CREEP_SPEED = 1.0;     // when you stand still
 
@@ -92,6 +94,9 @@ export class Dread {
     if (this.phase === 'caught') return;
     this._updateMannequins(dt);
     this._updateFigure(dt);
+    this.mesh.userData.update(dt);
+    // the dot in the middle of the screen would look like an eye
+    this.ui.crosshair.classList.toggle('gone', this.mesh.visible && this.inFrame(this.mesh.position.x, this.mesh.position.z));
     this._direct();
   }
 
@@ -179,7 +184,7 @@ export class Dread {
     this.mesh.rotation.y = Math.atan2(faceX - x, faceZ - z);
     this.mesh.visible = true;
   }
-  dismiss() { this.fig = { mode: null }; this.mesh.visible = false; }
+  dismiss() { this.fig = { mode: null }; this.mesh.visible = false; this.mesh.userData.reset(); }
 
   _cross() {
     const p = this.player.pos, dir = this.player.forwardDir();
@@ -188,6 +193,7 @@ export class Dread {
       const c = cellInfo(cx, cz);
       if (c.kind !== 'corridor' || !c.onX || !c.onZ) continue;
       const mx = wx(cx), mz = wx(cz);
+      if (d > MURK && lightField.at(mx, mz) < 0.3) continue;
       if (!this.world.sightClear(p.x, p.z, mx, mz)) continue;
       const alongX = Math.abs(dir.z) >= Math.abs(dir.x), s = Math.random() < 0.5 ? 1 : -1;
       const o = CELL * 0.9 * s;
@@ -210,6 +216,7 @@ export class Dread {
       const x = p.x + dir.x * d, z = p.z + dir.z * d;
       const c = cellInfo(Math.floor(x / CELL), Math.floor(z / CELL));
       if (c.kind !== 'corridor' && c.kind !== 'bay') continue;
+      if (d > MURK && lightField.at(x, z) < 0.3) continue;
       if (this.world.spotFree(x, z, 0.3) && this.world.sightClear(p.x, p.z, x, z)) spots.push({ x, z });
     }
     if (!spots.length) return false;
@@ -304,6 +311,7 @@ export class Dread {
     this.phase = 'caught'; this.timers.length = 0;
     this.quiet = true;
     this.dismiss();
+    this.ui.crosshair.classList.remove('gone');
     this.player.frozen = true;
     this.light = this._lightTo = 0;
     this.ui.black(true);

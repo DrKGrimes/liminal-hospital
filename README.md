@@ -1,8 +1,9 @@
 # Liminal Hospital
 
 A gently creepy first-person walking simulator set in an endless, procedurally
-generated hospital. Built with Three.js — no build step. Every mesh and sound
-is generated in code; only the portraits and some of the posters are images.
+generated hospital. Built with Three.js — no build step. The building and every
+sound are generated in code; the chairs, beds, trolleys, plants, mannequins and
+the figure are modelled by Blender scripts, and the portraits and some posters are images.
 
 You arrive outside at night that isn't night. The sliding doors are faulty.
 Reception is unstaffed. The corridors go on.
@@ -63,6 +64,8 @@ screen forgets that hospital and starts a new one.
 - **The figure** — at first it only crosses a distant junction. Go deeper, stay
   longer or carry more, and it takes an interest. Being caught isn't the end,
   but it costs you.
+- **The dark** — corridors fade to black in the distance. Only a lit ward, a lit
+  waiting bay or a vending machine shows from further off.
 - **Mannequins** — perfectly still, whenever you are looking.
 - **Atmosphere** — flickering fluorescents, signage that becomes less trustworthy with
   depth, and fully synthesized audio: mains hum, PA chimes, distant door
@@ -75,14 +78,31 @@ screen forgets that hospital and starts a new one.
 | `src/gen.js` | Pure deterministic layout logic — cell types, walls, doors, zones, item spawns |
 | `src/world.js` | Chunk streaming, merged geometry, doors, pickups, room dressing |
 | `src/props.js` | Procedural furniture, relics, signs, canvas textures |
+| `src/models.js` | Loads the Blender models, near and far versions |
+| `src/shade.js` | The figure: its smoke, its walk, the pool it stands in |
+| `src/lightfield.js` | Which places are lit, and the darkness everywhere else |
 | `src/player.js` | First-person controller and grid collision |
 | `src/audio.js` | All-synthesized Web Audio engine |
 | `src/ui.js` | DOM HUD: captions, prompts, inventory chips |
-| `src/dread.js` | Pacing, the figure, moving mannequins, blackouts, being caught |
+| `src/dread.js` | Pacing, what the figure does, moving mannequins, blackouts, being caught |
 | `src/album.js` | The photo album: viewing, keeping and downloading prints |
 | `src/notes.js` | The patient notes, which only the camera can read |
 | `src/photo.js` | Film, what the camera sees, the sepia print |
 | `src/main.js` | Renderer, light pool, flicker, waking up, saving, game loop |
+
+## The Blender models
+
+`tools/build_models.py` makes every model and writes `assets/models.bin`, which
+the game loads. You only need Blender (5.2) to change them:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_models.py
+```
+
+To try one out without touching the game's file, add
+`-- --only chair,bed --preview some/folder` for test pictures.
+
+## Debugging
 
 A debug API is exposed as `window.__game` (`state()`, `teleport(x,z)`,
 `look(yaw,pitch)`, `press(code)`, `dread.force('hunt')`), which is how the game was play-tested.

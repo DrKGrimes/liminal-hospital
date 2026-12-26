@@ -1,6 +1,7 @@
 // props.js — procedural meshes and canvas textures for hospital furniture,
 // signage, and the strange objects. Clean, stylized, slightly wrong.
 import * as THREE from 'three';
+import { model } from './models.js';
 
 // ---------------------------------------------------------------- materials
 const M = {};
@@ -37,6 +38,7 @@ export const MAT = {
 const _box = new THREE.BoxGeometry(1, 1, 1);
 const _cyl = new THREE.CylinderGeometry(1, 1, 1, 10);
 const _sph = new THREE.SphereGeometry(1, 12, 9);
+for (const g of [_box, _cyl, _sph]) g.userData.shared = true;
 
 export function box(g, mat, w, h, d, x, y, z, ry = 0) {
   const m = new THREE.Mesh(_box, mat);
@@ -58,38 +60,24 @@ function sph(g, mat, r, x, y, z) {
 // Each factory returns { group, collider } — collider is a half-extent box
 // in local space (or null), world.js translates it.
 
-export function chair(facing = 0) {
+// Chairs, beds, plants and mannequins are Blender models: see models.js.
+function made(name, facing = 0) {
   const g = new THREE.Group();
-  const seat = MAT.teal(), leg = MAT.steel();
-  box(g, seat, 0.46, 0.05, 0.44, 0, 0.45, 0);
-  box(g, seat, 0.46, 0.5, 0.05, 0, 0.72, -0.21);
-  box(g, leg, 0.04, 0.45, 0.04, -0.19, 0.22, -0.18);
-  box(g, leg, 0.04, 0.45, 0.04, 0.19, 0.22, -0.18);
-  box(g, leg, 0.04, 0.45, 0.04, -0.19, 0.22, 0.18);
-  box(g, leg, 0.04, 0.45, 0.04, 0.19, 0.22, 0.18);
+  g.add(model(name));
   g.rotation.y = facing;
-  return { group: g, collider: null };
+  return g;
+}
+
+export function chair(facing = 0, fallen = false) {
+  return { group: made(fallen ? 'chair_fallen' : 'chair', facing), collider: null };
 }
 
 export function bed(rumpled = false) {
-  const g = new THREE.Group();
-  box(g, MAT.steel(), 0.95, 0.08, 2.1, 0, 0.45, 0);
-  box(g, MAT.sheet(), 0.92, 0.16, 2.05, 0, 0.55, 0);
-  const bl = box(g, MAT.blanket(), 0.94, 0.08, 1.3, 0, 0.64, 0.3);
-  if (rumpled) { bl.rotation.y = 0.12; bl.rotation.x = 0.05; bl.position.x = 0.08; }
-  box(g, MAT.steel(), 0.95, 0.5, 0.05, 0, 0.75, -1.05); // headboard
-  box(g, MAT.steel(), 0.95, 0.35, 0.05, 0, 0.65, 1.05);
-  cyl(g, MAT.darkSteel(), 0.05, 0.45, -0.42, 0.22, -0.95);
-  cyl(g, MAT.darkSteel(), 0.05, 0.45, 0.42, 0.22, -0.95);
-  cyl(g, MAT.darkSteel(), 0.05, 0.45, -0.42, 0.22, 0.95);
-  cyl(g, MAT.darkSteel(), 0.05, 0.45, 0.42, 0.22, 0.95);
-  return { group: g, collider: { hx: 0.55, hz: 1.15 }, kind: 'bed' };
+  return { group: made(rumpled ? 'bed_rumpled' : 'bed'), collider: { hx: 0.55, hz: 1.15 }, kind: 'bed' };
 }
 
 export function gurney() {
-  const b = bed(false);
-  b.group.scale.set(0.85, 1, 0.85);
-  return { group: b.group, collider: { hx: 0.5, hz: 1.0 } };
+  return { group: made('gurney'), collider: { hx: 0.5, hz: 1.0 } };
 }
 
 export function ivStand() {
@@ -103,13 +91,7 @@ export function ivStand() {
 }
 
 export function wheelchair() {
-  const g = new THREE.Group();
-  box(g, MAT.darkSteel(), 0.45, 0.04, 0.42, 0, 0.5, 0);
-  box(g, MAT.darkSteel(), 0.45, 0.45, 0.04, 0, 0.75, -0.2);
-  const wheel = new THREE.TorusGeometry(0.28, 0.025, 8, 20);
-  const wl = new THREE.Mesh(wheel, MAT.steel()); wl.position.set(-0.26, 0.28, 0); wl.rotation.y = Math.PI / 2; g.add(wl);
-  const wr = new THREE.Mesh(wheel, MAT.steel()); wr.position.set(0.26, 0.28, 0); wr.rotation.y = Math.PI / 2; g.add(wr);
-  return { group: g, collider: { hx: 0.35, hz: 0.35 } };
+  return { group: made('wheelchair'), collider: { hx: 0.35, hz: 0.35 } };
 }
 
 export function desk() {
@@ -142,14 +124,9 @@ export function shelves() {
   return { group: g, collider: { hx: 0.65, hz: 0.25 } };
 }
 
-export function plant() {
-  const g = new THREE.Group();
-  cyl(g, MAT.pot(), 0.18, 0.3, 0, 0.15, 0);
-  const leaf = new THREE.ConeGeometry(0.28, 0.8, 7);
-  const l1 = new THREE.Mesh(leaf, MAT.plant()); l1.position.set(0, 0.75, 0); g.add(l1);
-  const l2 = new THREE.Mesh(leaf, MAT.plant()); l2.position.set(0.1, 0.6, 0.06); l2.rotation.z = -0.35; g.add(l2);
-  const l3 = new THREE.Mesh(leaf, MAT.plant()); l3.position.set(-0.1, 0.62, -0.05); l3.rotation.z = 0.3; g.add(l3);
-  return { group: g, collider: null };
+const PLANTS = ['plant_rubber', 'plant_snake', 'plant_palm'];
+export function plant(kind = 0, fallen = false) {
+  return { group: made(fallen ? 'plant_fallen' : PLANTS[kind % PLANTS.length]), collider: null };
 }
 
 export function vending(emissiveColor = 0x9fd8e8) {
@@ -277,44 +254,21 @@ export function pedestal() {
 }
 
 // ---------------------------------------------------------------- mannequins
-// Featureless display mannequins in surgical-green gowns, the kind that tie
-// (and gape) at the back. The gap and the ties face -z; the "front" faces +z.
-export function mannequin(headTurn = 0, tilt = 0) {
-  const g = new THREE.Group();
-  const skin = lam(0xd9d5cb);
-  const gown = lam(0x6f9b84);
-  const gownDark = lam(0x5d8470);
-  // legs
-  cyl(g, skin, 0.045, 0.78, -0.07, 0.39, 0);
-  cyl(g, skin, 0.045, 0.78, 0.07, 0.39, 0);
-  // gown — flared, knee to shoulder
-  const gw = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.27, 0.92, 12), gown);
-  gw.position.y = 1.02; g.add(gw);
-  // the gap at the back: a pale strip where the gown doesn't close
-  const gap = box(g, skin, 0.055, 0.86, 0.02, 0, 1.0, -0.215);
-  gap.rotation.x = 0.115; // follow the flare
-  // ties across the gap
-  box(g, gownDark, 0.16, 0.025, 0.02, 0, 1.38, -0.175);
-  box(g, gownDark, 0.16, 0.025, 0.02, 0, 1.08, -0.225, 0.15);
-  // arms, hanging slightly away from the body
-  const aL = cyl(g, skin, 0.038, 0.56, -0.225, 1.16, 0); aL.rotation.z = 0.14;
-  const aR = cyl(g, skin, 0.038, 0.56, 0.225, 1.16, 0); aR.rotation.z = -0.14;
-  // neck + featureless head
-  cyl(g, skin, 0.05, 0.09, 0, 1.5, 0);
-  const head = sph(g, skin, 0.105, 0, 1.65, 0);
-  if (headTurn) head.rotation.y = headTurn; // (invisible on a blank head; kept for the seam)
-  // a faint seam line across the face height
-  const seam = box(g, lam(0xc7c2b6), 0.16, 0.012, 0.012, 0, 1.65, 0.095);
-  seam.visible = Math.abs(headTurn) > 0.01;
-  if (tilt) { g.rotation.z = tilt * 0.06; g.rotation.x = tilt * 0.04; }
+// Display mannequins in surgical-green gowns, the kind that tie (and gape) at
+// the back. The ties face -z; the front faces +z. Pose 0 stands with its arms
+// at its sides; pose 1 is holding out a hand.
+const POSES = ['mannequin_stand', 'mannequin_offer'];
+export function mannequin(pose = 0, tilt = 0) {
+  const g = made(POSES[pose]);
+  g.children[0].rotation.set(tilt * 0.04, 0, tilt * 0.06);
   return { group: g, collider: { hx: 0.24, hz: 0.24 }, kind: 'mannequin' };
 }
 
 // ---------------------------------------------------------------- the figure
 // you, as somebody standing behind you would see you
 export function you() {
-  const g = mannequin().group, hair = lam(0x4a4038);
-  sph(g, hair, 0.116, 0, 1.685, -0.036);
+  const g = mannequin().group;
+  g.add(model('hair'));
   return g;
 }
 
@@ -331,15 +285,7 @@ export function note() {
   return g;
 }
 
-export function figure() {
-  const g = new THREE.Group();
-  const m = new THREE.MeshBasicMaterial({ color: 0x23282b, transparent: true, opacity: 0.85 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.0, 4, 10), m);
-  body.position.y = 0.95; g.add(body);
-  const head = new THREE.Mesh(_sph, m);
-  head.scale.setScalar(0.14); head.position.y = 1.68; g.add(head);
-  return g;
-}
+export { shade as figure } from './shade.js';
 
 // ---------------------------------------------------------------- signs
 const signCanvases = new Map();

@@ -1,6 +1,6 @@
 // main.js — Liminal Hospital
 import * as THREE from 'three';
-import { setSeed, getSeed, CELL, P, cellInfo, zoneOfDist, roomReachable, roomStyle } from './gen.js';
+import { setSeed, getSeed, CELL, P, cellInfo, zoneOfDist, roomReachable, roomStyle, RECEPTION, WALL_H } from './gen.js';
 import { World, zoneColor, zoneName } from './world.js';
 import { Player } from './player.js';
 import { AudioEngine } from './audio.js';
@@ -10,6 +10,8 @@ import { Album } from './album.js';
 import { Camera35, FILM_START, FILM_ROLL } from './photo.js';
 import { Notes } from './notes.js';
 import * as PR from './props.js';
+import { loadModels, makeReflections, setReflections } from './models.js';
+import { lightField } from './lightfield.js';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
@@ -43,10 +45,33 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 document.getElementById('app').appendChild(renderer.domElement);
 
+// everything else waits for the furniture
+const startLabel = document.querySelector('#overlay .start'), startText = startLabel.textContent;
+startLabel.textContent = 'one moment';
+try {
+  await loadModels('assets/models.bin');
+} catch (e) {
+  startLabel.textContent = 'some of the hospital is missing: please refresh';
+  throw e;
+}
+startLabel.textContent = startText;
+makeReflections(renderer);
+
+// distance is dark; lightfield.js decides what is spared
 const scene = new THREE.Scene();
-const FOG_COLOR = new THREE.Color(0xe9edee);
-scene.background = FOG_COLOR.clone();
-scene.fog = new THREE.FogExp2(FOG_COLOR.clone(), 0.030);
+const DARK = new THREE.Color(0x060809), DARKNESS = 0.045;
+scene.background = DARK.clone();
+scene.fog = new THREE.FogExp2(DARK.clone(), DARKNESS);
+
+// outside there is a sky of sorts: pale, and with nothing in it
+const SKY = new THREE.Color(0xe9edee);
+const sky = new THREE.Mesh(new THREE.BoxGeometry(CELL * 7.4, 60, CELL * 3.4),
+  new THREE.MeshBasicMaterial({ color: SKY, side: THREE.BackSide, fog: false, toneMapped: false }));
+{
+  const pad = RECEPTION.pad;           // sits on top of the walls, so indoors the ceiling hides it
+  sky.position.set((pad.x0 + pad.x1 + 1) / 2 * CELL, WALL_H + 30, (pad.z0 + pad.z1 + 1) / 2 * CELL);
+  scene.add(sky);
+}
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 220);
 addEventListener('resize', () => {
@@ -118,7 +143,7 @@ function refreshInv() {
   ui.setInventory([...cards].sort((a, b) => a - b), relicsCarried, zoneColor);
   audio.setRelicsCarried(relicsCarried);
   document.getElementById('vignette').style.opacity = String(Math.min(1, 0.85 + relicsCarried * 0.05));
-  fogDarken = Math.min(0.12, relicsCarried * 0.015);
+  fogDarken = Math.min(0.6, relicsCarried * 0.08);         // the dark comes closer
   ui.setFilm(photo.film);
 }
 
@@ -127,8 +152,10 @@ function applyLight(v) {
   ambient.intensity = 0.42 * v;
   hemi.intensity = 0.55 * v;
   world.setPanelLight(v);
-  scene.fog.color.copy(FOG_COLOR).multiplyScalar((1 - fogDarken) * (0.03 + 0.97 * v));
-  scene.background.copy(scene.fog.color);
+  lightField.setLevel(v);
+  setReflections(v);
+  scene.fog.density = DARKNESS * (1 + fogDarken);
+  sky.material.color.copy(SKY).multiplyScalar(0.03 + 0.97 * v);
 }
 
 const RELIC_LINES = [
@@ -181,7 +208,9 @@ function setPanel(p, v) {
 }
 
 function updateLightPool() {
-  const near = world.panelsNear(player.pos.x, player.pos.z, 16);
+  const near = world.panelsNear(player.pos.x, player.pos.z, 18);
+  // each fades out before it is dropped, so nothing blinks on or off as you walk
+  const reach = near.length > LIGHTS ? Math.sqrt(near[LIGHTS].d2) : 18;
   for (let i = 0; i < LIGHTS; i++) {
     const slot = pool[i];
     const p = near[i];
@@ -189,10 +218,10 @@ function updateLightPool() {
       slot.panel = p;
       slot.light.position.set(p.x, 2.85, p.z);
       const isFlick = flicker.panel && flicker.panel.mesh === p.mesh && flicker.panel.i === p.i;
-      slot.light.intensity = 9 * dread.light * (isFlick ? flicker.state : 1);
-      slot.light.visible = true;
+      const fade = 1 - THREE.MathUtils.smoothstep(Math.sqrt(p.d2), reach * 0.55, reach);
+      slot.light.intensity = 9 * p.near * fade * dread.light * (isFlick ? flicker.state : 1);
     } else {
-      slot.light.visible = false;
+      slot.light.intensity = 0;          // not hidden: a changed number of lights recompiles every shader
       slot.panel = null;
     }
   }
@@ -518,6 +547,6 @@ window.__game = {
   },
   look(yaw, pitch = 0) { player.yaw = yaw; player.pitch = pitch; },
   press(code, down = true) { player.keys[code] = down; },
-  dread, camera35: photo, album, notes,
+  dread, lightField, renderer, scene, camera35: photo, album, notes,
   photo: save => photo.take(!!save)?.canvas ?? null,
 };
