@@ -1,0 +1,7 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# No real build: copy only the game files into dist/, so nothing else
+# in the repo is ever published.
+[build]
+  command = "rm -rf dist && mkdir dist && cp -R index.html src libs assets dist/"
+  publish = "dist"
